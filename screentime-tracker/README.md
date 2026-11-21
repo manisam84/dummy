@@ -141,18 +141,43 @@ A countdown timer that runs on **one device only** (nothing goes to Firebase).
 3. When the time is up, the device shows a full-screen **"Time is up"** message. **Close** (or Back) takes you
    to the home screen.
 
-What it does **not** do: it does not lock the phone and it does not shut down the TV. A normal Android app
-cannot power off a TV, and a phone lock needs extra permissions that were not chosen.
+What it does **not** do: it does not shut down the TV. A normal Android app cannot power off a TV. A phone can be
+locked: see "Locking the phone after the timer" below.
 
 Good to know:
-- **No warning, and it cannot be stopped.** Only force-closing the app or restarting the device removes it.
-  The app then says the timer was missed the next time you open it.
+- **No warning.** Only the parent PIN can release it. Force-closing the app or restarting the device removes the
+  timer itself; the app then says the timer was missed the next time you open it. (A phone lock is saved and
+  resumes after a restart; not verified on every phone.)
 - **Allow "Display over other apps"** (the app shows a button for it). Without it, Android may not let the
   "Time is up" screen open over another app; the app then posts a "Time is up" notification instead.
 - On a TV with no such Settings screen, grant it from a computer:
   `adb shell appops set com.example.apptimetracker SYSTEM_ALERT_WINDOW allow`
 - The "Time is up" screen can be closed on purpose, so it can never lock you out.
 - The timer uses an alarm-clock alarm, so an alarm icon may show in the status bar while it runs.
+
+## Locking the phone after the timer (parent PIN)
+
+For a parent who does not want a student to carry on using the phone after the timer ends.
+It is a **deterrent, not a guarantee**. Set it up on the student's phone:
+
+1. Tap **Set / change parent PIN** and enter a PIN of 4 to 8 digits twice. Keep it private: **there is no way to
+   recover it** except switching the device administrator off in Android Settings.
+2. Tap **Allow device administrator** and confirm in Android's screen. This gives the app one permission: locking
+   the screen. (A box "Lock the phone for (minutes)" appears once it is on.)
+3. Enter the **timer minutes** and the **lock minutes**, tap **Start timer** and enter the PIN.
+
+What happens:
+- When the timer ends, the phone **locks**. It then locks **again** every time the student unlocks it, until the lock
+  minutes have passed. A permanent notification shows when the lock ends (Android requires it).
+- Only the parent can release the timer or lock early, with **Release timer / lock** and the PIN.
+- The PIN is also needed for **Start timer**, **Sync settings**, **Add / choose app** and changing the PIN.
+- The timer and lock keep going after a restart (not verified on every phone).
+- On a **TV**, or a phone without the administrator permission, nothing is locked. The timer ends with the
+  "Time is up" screen instead.
+
+What it cannot stop: the student can switch the device administrator off in Android Settings, force-close the app,
+or use another phone. Some phone brands stop background helpers to save battery, which can stop the re-locking.
+Emergency calls should still work from the lock screen (not tested). Google Family Link is a stronger option.
 
 ## Updating and TV notes
 

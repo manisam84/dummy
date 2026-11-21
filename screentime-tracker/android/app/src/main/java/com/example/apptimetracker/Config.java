@@ -18,6 +18,9 @@ final class Config {
     static final String APPS_CACHE = "apps_cache";    // last app list read from Firebase
     static final String INTERVAL = "interval_min";    // last check interval read from Firebase
     static final String TIMER_END = "timer_end";      // when the countdown timer ends (ms), empty if none
+    static final String LOCK_UNTIL = "lock_until";    // when the phone lock ends (ms), empty if no lock
+    static final String PIN_HASH = "pin_hash";        // parent PIN, salted hash (hex)
+    static final String PIN_SALT = "pin_salt";        // salt for the PIN (hex)
 
     private static SharedPreferences prefs(Context c) {
         return c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);

@@ -2,17 +2,19 @@ package com.example.apptimetracker;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.admin.DevicePolicyManager;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.graphics.Color;
-import android.os.Build;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
+import android.text.InputFilter;
 import android.text.InputType;
 import android.view.Gravity;
 import android.view.View;
@@ -36,7 +38,8 @@ import java.util.regex.Pattern;
 
 /**
  * Shows how much time the tracked apps (default: YouTube) were used on THIS device, labels the device
- * as TV or Mobile, and (optionally) shares the numbers with your other devices through Firebase.
+ * as TV or Mobile, shares the numbers with your other devices through Firebase (optional), and has a
+ * parent-controlled timer that locks the phone when it ends.
  */
 public class MainActivity extends Activity {
 
@@ -46,15 +49,18 @@ public class MainActivity extends Activity {
     private final ExecutorService io = Executors.newSingleThreadExecutor();
 
     private TextView deviceView, appsView, noteView, timerView;
-    private Button grantButton, updateButton, chooseButton, syncButton, startTimerButton, overlayButton;
-    private EditText minutesField;
+    private Button grantButton, updateButton, chooseButton, syncButton;
+    private Button startTimerButton, releaseButton, adminButton, pinButton, overlayButton;
+    private EditText minutesField, lockMinutesField;
 
     // Counts the timer down once a second, only while this screen is visible
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable ticker = new Runnable() {
         @Override public void run() {
             refreshTimer();
-            if (TimerManager.endTime(MainActivity.this) > 0) handler.postDelayed(this, 1000);
+            if (TimerManager.endTime(MainActivity.this) > 0 || TimerManager.lockActive(MainActivity.this)) {
+                handler.postDelayed(this, 1000);
+            }
         }
     };
 
@@ -120,16 +126,25 @@ public class MainActivity extends Activity {
         TextView timerTitle = text(20 * scale, "#FFFFFF", true);
         timerTitle.setText("Timer");
         timerView = text(16 * scale, "#FFCC66", false);
-        minutesField = field("Minutes (" + TimerManager.MIN_MINUTES + " to " + TimerManager.MAX_MINUTES + ")",
+        minutesField = field("Timer minutes (" + TimerManager.MIN_MINUTES + " to " + TimerManager.MAX_MINUTES + ")",
                 "30", InputType.TYPE_CLASS_NUMBER);
         minutesField.setGravity(Gravity.CENTER);
-        startTimerButton = button("Start timer", v -> startTimer());
-        overlayButton = button("Allow display over other apps", v -> openOverlaySettings());
+        lockMinutesField = field("Lock the phone for (minutes)", String.valueOf(TimerManager.DEFAULT_LOCK_MINUTES),
+                InputType.TYPE_CLASS_NUMBER);
+        lockMinutesField.setGravity(Gravity.CENTER);
 
         grantButton = button("Grant Usage access", v -> openUsageAccessSettings());
         updateButton = button("Update usage", v -> updateNow());
-        chooseButton = button("Add / choose app", v -> showAppPicker());
-        syncButton = button("Sync settings", v -> showSyncDialog());
+        chooseButton = button("Add / choose app", v -> requirePin(this::showAppPicker));
+        syncButton = button("Sync settings", v -> requirePin(this::showSyncDialog));
+        startTimerButton = button("Start timer", v -> startTimer());
+        releaseButton = button("Release timer / lock (parent PIN)", v -> requirePin(this::releaseNow));
+        adminButton = button("Allow device administrator (to lock the phone)", v -> openAdminSettings());
+        pinButton = button("Set / change parent PIN", v -> {
+            if (PinManager.hasPin(this)) requirePin(() -> showSetPinDialog(null));
+            else showSetPinDialog(null);
+        });
+        overlayButton = button("Allow display over other apps", v -> openOverlaySettings());
 
         root.addView(deviceView);
         root.addView(updateButton);
@@ -137,8 +152,12 @@ public class MainActivity extends Activity {
         root.addView(appsView);
         root.addView(timerTitle);
         root.addView(minutesField);
+        root.addView(lockMinutesField);
         root.addView(startTimerButton);
         root.addView(timerView);
+        root.addView(releaseButton);
+        root.addView(adminButton);
+        root.addView(pinButton);
         root.addView(overlayButton);
         root.addView(chooseButton);
         root.addView(syncButton);
@@ -167,7 +186,7 @@ public class MainActivity extends Activity {
         return b;
     }
 
-    /** Opens the Usage access screen; some TVs don't have one, so explain instead of crashing. */
+    /** Opens the Usage access screen; some TVs have none, so explain instead of crashing. */
     private void openUsageAccessSettings() {
         try {
             startActivity(new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS));
@@ -314,25 +333,32 @@ public class MainActivity extends Activity {
         return e;
     }
 
-    private void showSyncDialog() {
+    private EditText pinField(String hint) {
+        EditText e = field(hint, "", InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD);
+        e.setFilters(new InputFilter[]{new InputFilter.LengthFilter(8)});
+        return e;
+    }
+
+    private LinearLayout box(View... views) {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         int p = dp(20);
         box.setPadding(p, p / 2, p, 0);
+        for (View v : views) box.addView(v);
+        return box;
+    }
 
+    private void showSyncDialog() {
         final EditText project = field("Firebase project ID", Config.get(this, Config.PROJECT),
                 InputType.TYPE_CLASS_TEXT);
         final EditText key = field("Firebase Web API key", Config.get(this, Config.API_KEY),
                 InputType.TYPE_CLASS_TEXT);
         final EditText code = field("Pairing code (same on every device)", Config.get(this, Config.CODE),
                 InputType.TYPE_CLASS_TEXT);
-        box.addView(project);
-        box.addView(key);
-        box.addView(code);
 
         new AlertDialog.Builder(this)
                 .setTitle("Sync settings")
-                .setView(box)
+                .setView(box(project, key, code))
                 .setPositiveButton("Save", (d, w) -> {
                     String c = code.getText().toString().trim();
                     if (!c.isEmpty() && !CODE_PATTERN.matcher(c).matches()) {
@@ -351,6 +377,47 @@ public class MainActivity extends Activity {
                 .show();
     }
 
+    // ---------------------------------------------------------- Parent PIN
+
+    /** Runs onOk after the parent PIN is entered correctly. The first time, it asks to set a PIN. */
+    private void requirePin(final Runnable onOk) {
+        if (!PinManager.hasPin(this)) {
+            showSetPinDialog(onOk);
+            return;
+        }
+        final EditText pin = pinField("Parent PIN");
+        new AlertDialog.Builder(this)
+                .setTitle("Parent PIN")
+                .setView(box(pin))
+                .setPositiveButton("OK", (d, w) -> {
+                    if (PinManager.check(this, pin.getText().toString())) onOk.run();
+                    else noteView.setText("Wrong PIN.");
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void showSetPinDialog(final Runnable after) {
+        final EditText first = pinField("New PIN (4 to 8 digits)");
+        final EditText second = pinField("Repeat the PIN");
+        new AlertDialog.Builder(this)
+                .setTitle("Set the parent PIN")
+                .setView(box(first, second))
+                .setPositiveButton("Save", (d, w) -> {
+                    String a = first.getText().toString();
+                    if (!a.equals(second.getText().toString())) {
+                        noteView.setText("The two PINs are different.");
+                    } else if (!PinManager.setPin(this, a)) {
+                        noteView.setText("The PIN must be 4 to 8 digits.");
+                    } else {
+                        noteView.setText("Parent PIN saved. Keep it private: there is no way to recover it.");
+                        if (after != null) after.run();
+                    }
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
     // -------------------------------------------------------------- Timer
 
     /** Whether the app may show things over other apps (needed for the "Time is up" screen). */
@@ -358,43 +425,91 @@ public class MainActivity extends Activity {
         return Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(this);
     }
 
-    private void startTimer() {
-        if (TimerManager.endTime(this) > 0) return; // one timer at a time; it cannot be stopped
-
-        int minutes;
+    /** Reads a whole number from a box, or -1 if it is empty or not a number. */
+    private static int number(EditText field) {
         try {
-            minutes = Integer.parseInt(minutesField.getText().toString().trim());
+            return Integer.parseInt(field.getText().toString().trim());
         } catch (NumberFormatException e) {
-            minutes = -1;
+            return -1;
         }
+    }
+
+    private void startTimer() {
+        if (TimerManager.endTime(this) > 0 || TimerManager.lockActive(this)) return; // one at a time
+
+        final int minutes = number(minutesField);
         if (minutes < TimerManager.MIN_MINUTES || minutes > TimerManager.MAX_MINUTES) {
-            timerView.setText("Enter minutes from " + TimerManager.MIN_MINUTES + " to "
+            timerView.setText("Enter timer minutes from " + TimerManager.MIN_MINUTES + " to "
                     + TimerManager.MAX_MINUTES + ".");
             return;
         }
 
-        boolean exact = TimerManager.start(this, minutes);
-        handler.removeCallbacks(ticker);
-        handler.post(ticker);
-        noteView.setText("Timer started for " + minutes + " min. It cannot be stopped."
-                + (exact ? "" : " This device may end it a little late.")
-                + (canShowOverApps() ? ""
-                : " Allow \"Display over other apps\" so the \"Time is up\" screen can appear."));
+        int lock = 0;
+        if (!isTv && LockAdminReceiver.isActive(this)) {
+            lock = number(lockMinutesField);
+            if (lock < 1 || lock > TimerManager.MAX_LOCK_MINUTES) {
+                timerView.setText("Enter lock minutes from 1 to " + TimerManager.MAX_LOCK_MINUTES + ".");
+                return;
+            }
+        }
+        final int lockMinutes = lock;
+        requirePin(() -> doStartTimer(minutes, lockMinutes));
     }
 
-    /** Updates the timer text and buttons from the saved end time. */
+    private void doStartTimer(int minutes, int lockMinutes) {
+        boolean exact = TimerManager.start(this, minutes, lockMinutes);
+        handler.removeCallbacks(ticker);
+        handler.post(ticker);
+
+        StringBuilder sb = new StringBuilder("Timer started for " + minutes + " min. ");
+        if (lockMinutes > 0) {
+            sb.append("The phone locks when it ends and stays locked for ").append(lockMinutes)
+                    .append(" min. Only the parent PIN can release it.");
+        } else if (isTv) {
+            sb.append("A \"Time is up\" screen shows when it ends (a TV cannot be locked).");
+        } else {
+            sb.append("The phone will not lock: allow \"device administrator\" first. "
+                    + "A \"Time is up\" screen shows when it ends.");
+        }
+        if (!exact) sb.append(" This device may end it a little late.");
+        if (!canShowOverApps() && lockMinutes == 0) {
+            sb.append(" Allow \"Display over other apps\" so the \"Time is up\" screen can appear.");
+        }
+        noteView.setText(sb.toString());
+    }
+
+    /** The parent ends the timer and the lock early. */
+    private void releaseNow() {
+        TimerManager.release(this);
+        refreshTimer();
+        noteView.setText("Timer and lock released.");
+    }
+
+    /** Updates the timer text and buttons from the saved timer and lock times. */
     private void refreshTimer() {
+        boolean admin = LockAdminReceiver.isActive(this);
         overlayButton.setVisibility(canShowOverApps() ? View.GONE : View.VISIBLE);
+        adminButton.setVisibility(isTv || admin ? View.GONE : View.VISIBLE);
+        lockMinutesField.setVisibility(!isTv && admin ? View.VISIBLE : View.GONE);
 
         long end = TimerManager.endTime(this);
+        long until = TimerManager.lockUntil(this);
         long now = System.currentTimeMillis();
         boolean running = end > now;
-        startTimerButton.setEnabled(!running && end <= 0);
-        minutesField.setEnabled(!running && end <= 0);
+        boolean locked = !running && until > now;
+        boolean busy = end > 0 || until > now;
+
+        startTimerButton.setEnabled(!busy);
+        minutesField.setEnabled(!busy);
+        lockMinutesField.setEnabled(!busy);
+        releaseButton.setVisibility(busy ? View.VISIBLE : View.GONE);
 
         if (running) {
-            timerView.setText("Time left: " + clock(end - now) + "   (ends "
-                    + DateFormat.getTimeInstance(DateFormat.SHORT).format(new Date(end)) + ")");
+            String text = "Time left: " + clock(end - now) + "   (ends " + time(end) + ")";
+            if (until > end) text += "\nThe phone then stays locked until " + time(until) + ".";
+            timerView.setText(text);
+        } else if (locked) {
+            timerView.setText("Phone locked until " + time(until) + ". Only the parent PIN can release it.");
         } else if (end > 0 && TimerManager.wasMissed(this)) {
             TimerManager.clear(this);
             timerView.setText("The last timer was missed: the app was force-closed or the device restarted.");
@@ -405,10 +520,28 @@ public class MainActivity extends Activity {
         }
     }
 
+    private static String time(long ms) {
+        return DateFormat.getTimeInstance(DateFormat.SHORT).format(new Date(ms));
+    }
+
     private static String clock(long ms) {
         long s = Math.max(0, ms) / 1000, h = s / 3600, m = (s % 3600) / 60, sec = s % 60;
         return h > 0 ? String.format(java.util.Locale.US, "%d:%02d:%02d", h, m, sec)
                 : String.format(java.util.Locale.US, "%02d:%02d", m, sec);
+    }
+
+    /** Opens Android's screen for switching on the device administrator (lets the app lock the screen). */
+    private void openAdminSettings() {
+        try {
+            startActivity(new Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN)
+                    .putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, LockAdminReceiver.component(this))
+                    .putExtra(DevicePolicyManager.EXTRA_ADD_EXPLANATION,
+                            "Lets App Time Tracker lock the screen when the timer ends. "
+                                    + "It cannot do anything else with this permission."));
+        } catch (ActivityNotFoundException e) {
+            noteView.setText("This device has no device administrator screen, so the phone cannot be locked. "
+                    + "A \"Time is up\" screen is shown instead.");
+        }
     }
 
     /** Opens the "Display over other apps" screen; some TVs have none, so explain instead of crashing. */
