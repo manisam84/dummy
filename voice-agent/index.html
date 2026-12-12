@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0f1115">
+<title>Llama Voice Agent</title>
+<style>
+  :root{--bg:#0f1115;--card:#181b22;--fg:#e8eaf0;--mute:#8a90a0;--acc:#6aa8ff;--user:#25304a;--bot:#1f232c}
+  *{box-sizing:border-box}
+  body{margin:0;height:100dvh;display:flex;flex-direction:column;background:var(--bg);color:var(--fg);font:16px system-ui,sans-serif}
+  header{display:flex;justify-content:space-between;align-items:center;padding:10px 14px;border-bottom:1px solid #222733}
+  header b{font-size:17px}
+  #status{color:var(--mute);font-size:13px}
+  button{font:inherit;color:var(--fg);background:var(--card);border:1px solid #2a3040;border-radius:10px;padding:8px 12px}
+  #log{flex:1;overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:10px}
+  .m{max-width:85%;padding:10px 13px;border-radius:14px;white-space:pre-wrap;line-height:1.4}
+  .u{align-self:flex-end;background:var(--user)} .a{align-self:flex-start;background:var(--bot)}
+  .sys{align-self:center;color:var(--mute);font-size:13px}
+  footer{padding:12px 14px calc(14px + env(safe-area-inset-bottom));display:flex;flex-direction:column;align-items:center;gap:10px;border-top:1px solid #222733}
+  #mic{width:84px;height:84px;border-radius:50%;border:none;background:var(--acc);color:#07101f;font-size:32px;transition:.15s}
+  #mic.listening{background:#ff6a6a;box-shadow:0 0 0 10px #ff6a6a33;animation:p 1.2s infinite}
+  #mic.thinking{background:#f5c04a} #mic.speaking{background:#5fd68a}
+  @keyframes p{50%{box-shadow:0 0 0 18px #ff6a6a11}}
+  #typed{display:flex;gap:8px;width:100%}
+  #typed input{flex:1;padding:10px;border-radius:10px;border:1px solid #2a3040;background:var(--card);color:var(--fg);font:inherit}
+  label{display:block;margin:10px 0 4px;color:var(--mute);font-size:13px}
+  dialog{background:var(--bg);color:var(--fg);border:1px solid #2a3040;border-radius:14px;width:min(92vw,460px)}
+  dialog::backdrop{background:#000a}
+  dialog input,dialog textarea,dialog select{width:100%;padding:9px;border-radius:8px;border:1px solid #2a3040;background:var(--card);color:var(--fg);font:inherit}
+  .row{display:flex;gap:8px;align-items:center;margin-top:14px;justify-content:flex-end}
+</style>
+</head>
+<body>
+<header>
+  <div><b>🦙 Llama Voice Agent</b><div id="status">idle</div></div>
+  <div><button id="clear">Clear</button> <button id="cfg">⚙︎</button></div>
+</header>
+<div id="log"></div>
+<footer>
+  <button id="mic" aria-label="Talk">🎤</button>
+  <div id="typed"><input id="txt" placeholder="…or type a message" autocomplete="off"><button id="send">Send</button></div>
+</footer>
+
+<dialog id="dlg">
+  <form method="dialog" id="form">
+    <b>Settings</b>
+    <label>Llama server URL (OpenAI-compatible, ending in /v1)</label>
+    <input id="s_url" placeholder="http://localhost:8080/v1">
+    <label>Model name (blank = server default)</label>
+    <input id="s_model" placeholder="e.g. llama3.2:3b (needed for Ollama)">
+    <label>API key (optional)</label>
+    <input id="s_key" type="password">
+    <label>System prompt</label>
+    <textarea id="s_sys" rows="4"></textarea>
+    <label>Voice</label>
+    <select id="s_voice"></select>
+    <label>Speech language (speech recognition)</label>
+    <input id="s_lang" placeholder="en-US">
+    <label>Speech speed <span id="rv"></span></label>
+    <input id="s_rate" type="range" min="0.6" max="1.6" step="0.1">
+    <label><input id="s_hands" type="checkbox" style="width:auto"> Hands-free: listen again after each reply</label>
+    <div class="row"><button id="test" type="button">Test connection</button><button value="ok">Save</button></div>
+    <div id="testout" style="color:var(--mute);font-size:13px;margin-top:8px"></div>
+  </form>
+</dialog>
+
+<script>
+const $ = id => document.getElementById(id);
+const DEF = {url:'http://localhost:8080/v1',model:'',key:'',lang:'en-US',rate:1.1,hands:true,voice:'',
+  sys:'You are a helpful voice assistant. Your replies are spoken aloud, so answer in short, natural sentences. No markdown, lists, emojis or code blocks unless asked.'};
+const cfg = Object.assign({}, DEF, JSON.parse(localStorage.getItem('cfg')||'{}'));
+let history = JSON.parse(localStorage.getItem('hist')||'[]');
+let state = 'idle', rec = null, abort = null, speakQ = 0;
+
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+const synth = window.speechSynthesis;
+
+function setState(s, txt){ state = s; $('mic').className = s==='idle'?'':s; $('status').textContent = txt||s; }
+function add(cls, text){ const d=document.createElement('div'); d.className='m '+cls; d.textContent=text; $('log').appendChild(d); $('log').scrollTop=1e9; return d; }
+function save(){ localStorage.setItem('hist', JSON.stringify(history.slice(-40))); }
+
+// ---------- speech output ----------
+function pickVoice(){ const v=synth.getVoices(); return v.find(x=>x.voiceURI===cfg.voice) || v.find(x=>x.lang.startsWith(cfg.lang.slice(0,2))) || null; }
+function say(text){
+  if(!text.trim()) return;
+  const u = new SpeechSynthesisUtterance(text);
+  const v = pickVoice(); if(v) u.voice=v; u.lang = cfg.lang; u.rate = +cfg.rate;
+  speakQ++; u.onend = u.onerror = () => { speakQ--; if(speakQ<=0) speakDone(); };
+  synth.speak(u);
+}
+let streamDone = true;
+function speakDone(){ if(streamDone && state==='speaking'){ setState('idle'); if(cfg.hands) listen(); } }
+function stopSpeaking(){ synth.cancel(); speakQ=0; }
+
+// ---------- speech input ----------
+function listen(){
+  if(!SR){ setState('idle','Speech recognition not supported — use Chrome, or type'); return; }
+  if(rec) return;
+  stopSpeaking();
+  rec = new SR(); rec.lang = cfg.lang; rec.interimResults = true; rec.continuous = false;
+  let final = '', bubble = null;
+  rec.onstart = () => setState('listening','listening…');
+  rec.onresult = e => {
+    let interim=''; final='';
+    for(const r of e.results){ (r.isFinal ? (final+=r[0].transcript) : (interim+=r[0].transcript)); }
+    if(!bubble) bubble = add('u','');
+    bubble.textContent = final+interim;
+  };
+  rec.onerror = e => { if(e.error!=='no-speech' && e.error!=='aborted') add('sys','Mic error: '+e.error); };
+  rec.onend = () => {
+    rec = null;
+    if(final.trim()){ bubble.remove(); ask(final.trim()); }
+    else { if(bubble) bubble.remove(); if(state==='listening') setState('idle'); }
+  };
+  try{ rec.start(); }catch(e){ rec=null; }
+}
+function stopListening(){ if(rec){ rec.abort(); rec=null; } }
+
+// ---------- LLM ----------
+async function ask(text){
+  add('u', text);
+  history.push({role:'user',content:text}); save();
+  const bubble = add('a','…');
+  setState('thinking','thinking…');
+  abort = new AbortController(); streamDone = false;
+  let full='', buf='';
+  try{
+    const res = await fetch(cfg.url.replace(/\/$/,'')+'/chat/completions',{
+      method:'POST', signal:abort.signal,
+      headers:{'Content-Type':'application/json', ...(cfg.key?{Authorization:'Bearer '+cfg.key}:{})},
+      body:JSON.stringify({ model:cfg.model||'default', stream:true,
+        messages:[{role:'system',content:cfg.sys}, ...history.slice(-20)] })
+    });
+    if(!res.ok) throw new Error(res.status+' '+(await res.text()).slice(0,200));
+    const rd = res.body.getReader(), dec = new TextDecoder(); let sse='';
+    while(true){
+      const {done,value} = await rd.read(); if(done) break;
+      sse += dec.decode(value,{stream:true});
+      const lines = sse.split('\n'); sse = lines.pop();
+      for(const l of lines){
+        if(!l.startsWith('data:')) continue;
+        const p = l.slice(5).trim(); if(p==='[DONE]') continue;
+        let delta=''; try{ delta = JSON.parse(p).choices[0].delta.content||''; }catch{}
+        if(!delta) continue;
+        full += delta; buf += delta; bubble.textContent = full; $('log').scrollTop=1e9;
+        if(state!=='speaking') setState('speaking','speaking…');
+        // speak each completed sentence as it streams in
+        let m; while((m = buf.match(/^([\s\S]*?[.!?\n])(\s|$)/)) ){ say(clean(m[1])); buf = buf.slice(m[0].length); }
+      }
+    }
+    if(buf.trim()) say(clean(buf));
+    history.push({role:'assistant',content:full}); save();
+  }catch(e){
+    if(e.name==='AbortError'){ if(full) history.push({role:'assistant',content:full}); save(); }
+    else { bubble.textContent = '⚠ '+e.message+'\n\nCheck Settings → server URL and that the Llama server is running.'; history.pop(); setState('idle','error'); streamDone=true; return; }
+  }
+  streamDone = true;
+  if(speakQ<=0){ setState('idle'); if(cfg.hands && full) listen(); } else setState('speaking','speaking…');
+}
+const clean = s => s.replace(/[*_`#>~]+/g,'').replace(/\s+/g,' ').trim();
+
+// ---------- UI ----------
+$('mic').onclick = () => {
+  if(state==='listening'){ rec && rec.stop(); }                       // finish utterance now
+  else if(state==='thinking'||state==='speaking'){ abort&&abort.abort(); stopSpeaking(); streamDone=true; setState('idle'); } // barge-in / stop
+  else listen();
+};
+const sendTyped = () => { const t=$('txt').value.trim(); if(!t) return; $('txt').value=''; stopListening(); stopSpeaking(); ask(t); };
+$('send').onclick = sendTyped; $('txt').onkeydown = e => { if(e.key==='Enter') sendTyped(); };
+$('clear').onclick = () => { history=[]; save(); $('log').innerHTML=''; };
+
+function loadVoices(){
+  const sel=$('s_voice'); sel.innerHTML='<option value="">Auto</option>';
+  synth.getVoices().forEach(v=>{ const o=document.createElement('option'); o.value=v.voiceURI; o.textContent=`${v.name} (${v.lang})`; sel.appendChild(o); });
+  sel.value=cfg.voice;
+}
+synth.onvoiceschanged = loadVoices;
+$('cfg').onclick = () => {
+  $('s_url').value=cfg.url; $('s_model').value=cfg.model; $('s_key').value=cfg.key; $('s_sys').value=cfg.sys;
+  $('s_lang').value=cfg.lang; $('s_rate').value=cfg.rate; $('rv').textContent=cfg.rate; $('s_hands').checked=cfg.hands; loadVoices(); $('testout').textContent=''; $('dlg').showModal();
+};
+$('s_rate').oninput = e => $('rv').textContent = e.target.value;
+$('form').onsubmit = () => {
+  Object.assign(cfg,{url:$('s_url').value.trim()||DEF.url,model:$('s_model').value.trim(),key:$('s_key').value,sys:$('s_sys').value,
+    lang:$('s_lang').value.trim()||'en-US',rate:+$('s_rate').value,hands:$('s_hands').checked,voice:$('s_voice').value});
+  localStorage.setItem('cfg',JSON.stringify(cfg));
+};
+$('test').onclick = async () => {
+  $('testout').textContent='Testing…';
+  try{
+    const r = await fetch($('s_url').value.trim().replace(/\/$/,'')+'/models',{headers:$('s_key').value?{Authorization:'Bearer '+$('s_key').value}:{}});
+    const j = await r.json(); const names=(j.data||j.models||[]).map(m=>m.id||m.name).slice(0,5).join(', ');
+    $('testout').textContent='✅ Connected. Models: '+(names||'(none listed)');
+  }catch(e){ $('testout').textContent='❌ '+e.message; }
+};
+
+if(!SR) add('sys','Speech recognition needs Chrome (Android). You can still type; replies will be spoken.');
+add('sys','Tap 🎤 and talk. Tap again while it speaks to interrupt.');
+history.slice(-6).forEach(m=>add(m.role==='user'?'u':'a',m.content));
+</script>
+</body>
+</html>
