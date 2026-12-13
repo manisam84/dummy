@@ -98,3 +98,9 @@ dialog menu button { border:1px solid var(--line); border-radius:9px; padding:7p
 .epbar .test:hover { background:var(--hover); }
 .result { font-size:12px; min-height:1em; color:var(--dim); }
 .result.ok { color:#2f7d4f; } .result.bad { color:#b3402a; } .result .warn { color:#a86a00; display:block; }
+
+.grow-left { margin-right:auto; }
+#error button { text-decoration:underline; margin-left:6px; color:inherit; }
+
+#textBox { width:100%; display:block; resize:none; border:0; outline:0; background:none; color:var(--fg); font:inherit; font-size:15.5px; padding:6px 8px 8px; max-height:160px; }
+#textBox::placeholder { color:var(--dim); }

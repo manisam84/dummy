@@ -36,14 +36,15 @@
 
   <div id="thread">
     <div id="empty"><h1><svg class="i spark"><use href="#i-spark"/></svg><span id="greetText"></span></h1>
-      <p>Press <b>Live</b> to talk hands-free, or the microphone to record one message. Replies are spoken back.</p></div>
+      <p>Type a message, press the microphone to dictate, or press <b>Live</b> to talk hands-free. Replies are always spoken back.</p></div>
     <div id="messages"></div>
   </div>
 
   <div id="dock">
-    <div id="error" hidden></div>
+    <div id="error" hidden><span id="errText"></span> <button id="errLog" type="button">View log</button></div>
     <div id="composer">
       <div id="chips"></div>
+      <textarea id="textBox" rows="1" placeholder="Type a message, or press the microphone to dictate…"></textarea>
       <div id="liveline" hidden><span class="bars"><i></i><i></i><i></i><i></i><i></i></span><span id="status"></span></div>
       <div id="row">
         <div id="plusWrap">
@@ -54,7 +55,7 @@
           </div>
         </div>
         <span class="grow"></span>
-        <button class="icon" id="micBtn" title="Record a voice message"><svg class="i"><use href="#i-mic"/></svg></button>
+        <button class="icon" id="micBtn" title="Dictate: record, then edit the text and send"><svg class="i"><use href="#i-mic"/></svg></button>
         <button class="pill" id="liveBtn" title="Live stream: hands-free conversation"><svg class="i"><use href="#i-live"/></svg><span>Live</span></button>
         <button class="send" id="sendBtn" title="Send" disabled><svg class="i"><use href="#i-send"/></svg></button>
       </div>
@@ -94,7 +95,7 @@
       <label>Sensitivity threshold (RMS)<input name="vad.threshold" type="number" step="0.001"></label>
       <label>End-of-speech silence (ms)<input name="vad.silenceMs" type="number" step="50"></label>
     </fieldset>
-    <menu><button value="cancel">Cancel</button><button value="save" id="saveBtn">Save</button></menu>
+    <menu><button type="button" id="logBtn" class="grow-left">Open log file</button><button value="cancel">Cancel</button><button value="save" id="saveBtn">Save</button></menu>
   </form>
 </dialog>
 <script src="app.js"></script>

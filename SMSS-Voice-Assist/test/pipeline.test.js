@@ -45,6 +45,14 @@ const fs = require('fs'), os = require('os'), path = require('path');
   const t = await T('llm', '/v1/chat/completions', { model: 'other' });
   assert.match(t.warn, /not found/);
 
+  const log = require('./../src/log');
+  const lf = log.init(fs.mkdtempSync(path.join(os.tmpdir(), 'va-log-')));
+  log.error('boom', Object.assign(new Error('fetch failed'), { cause: { code: 'ECONNREFUSED', message: 'connect ECONNREFUSED 127.0.0.1:9' } }));
+  log.info('auth Bearer sk-secret123');
+  const text = fs.readFileSync(lf, 'utf8');
+  assert.match(text, /ECONNREFUSED/);
+  assert.ok(!text.includes('sk-secret123'));
+
   srv.close();
   console.log('all tests passed');
 })().catch((e) => { console.error(e); process.exit(1); });

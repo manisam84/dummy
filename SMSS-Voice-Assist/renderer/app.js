@@ -6,6 +6,7 @@ let busy = 'idle';                          // idle | thinking | speaking
 let micCtx, stream, node, playCtx, analyser;
 let currentId = null, viewId = null;        // session being recorded into / session on screen
 let staged = [];                            // files attached via +
+let note = '';                              // transient status, e.g. while dictation is being transcribed
 let inLevel = 0, outLevel = 0, recStart = 0;
 let replyDone = true, playing = null;
 const queue = [];
@@ -13,7 +14,7 @@ const vad = { speaking: false, voiced: 0, silent: 0, pre: [] };
 
 // ---------- status / buttons ----------
 function render() {
-  const status = mode === 'record' ? `Recording… ${Math.floor((Date.now() - recStart) / 1000)}s — press send`
+  const status = note ? note : mode === 'record' ? `Recording… ${Math.floor((Date.now() - recStart) / 1000)}s — press the mic to put it in the text box, or send`
     : busy === 'thinking' ? 'Thinking…'
     : busy === 'speaking' ? 'Speaking — talk to interrupt'
     : mode === 'live' ? 'Listening…' : '';
@@ -23,11 +24,13 @@ function render() {
   $('liveBtn').classList.toggle('on', mode === 'live');
   $('micBtn').disabled = mode === 'live';
   $('liveBtn').disabled = mode === 'record';
-  $('sendBtn').disabled = !(mode === 'record' || (staged.some(isAudio) && busy !== 'thinking'));
+  $('sendBtn').disabled = !!note || !(mode === 'record' || $('textBox').value.trim() || (staged.some(isAudio) && busy !== 'thinking'));
   document.body.classList.toggle('has-msgs', $('messages').children.length > 0);
 }
 const setBusy = (b) => { busy = b; render(); };
-const showError = (m) => { $('error').textContent = m; $('error').hidden = !m; };
+const showError = (m) => { $('errText').textContent = m; $('error').hidden = !m; };
+$('errLog').onclick = () => window.api.openLog();
+$('logBtn').onclick = () => window.api.openLog();
 setInterval(() => mode === 'record' && render(), 500);
 
 // ---------- microphone ----------
@@ -80,11 +83,22 @@ async function submit() {
 // ---------- buttons ----------
 $('micBtn').onclick = async () => {
   showError('');
-  if (mode === 'record') return finishRecording();
+  if (mode === 'record') return finishDictation();
   if (busy !== 'idle') bargeIn();
   try { await startMic(); } catch (e) { return showError('Microphone unavailable: ' + e.message); }
   window.api.micDiscard(); mode = 'record'; recStart = Date.now(); render();
 };
+// Mic unchecked: transcribe and show the voice content in the text box for editing.
+async function finishDictation() {
+  mode = 'off'; stopMic(); note = 'Transcribing…'; render();
+  const r = await window.api.transcribeVoice();
+  note = ''; render();
+  if (r.error) return showError(r.error);
+  if (!r.text) return showError('No speech detected. Try again.');
+  const box = $('textBox');
+  box.value = box.value.trim() ? box.value.trim() + ' ' + r.text : r.text;
+  autoGrow(); box.focus(); render();
+}
 function finishRecording() { mode = 'off'; if (!micCtx) return; stopMic(); submit(); }
 
 $('liveBtn').onclick = async () => {
@@ -95,11 +109,26 @@ $('liveBtn').onclick = async () => {
 };
 
 $('sendBtn').onclick = async () => {
-  if (mode === 'record') return finishRecording();
+  if (mode === 'record') return finishRecording();       // send the recording straight away
+  if ($('textBox').value.trim()) return sendText();
   const f = staged.find(isAudio);                               // an uploaded audio file is the spoken request
   if (!f) return;
   try { await sendAudioFile(f); } catch (e) { showError('Could not read that audio file: ' + e.message); }
 };
+async function sendText() {
+  const text = $('textBox').value.trim(); if (!text) return;
+  showError('');
+  const files = staged.filter((f) => !isAudio(f));
+  const attachments = await Promise.all(files.map(async (f) => ({ name: f.name, mime: f.type, data: new Uint8Array(await f.arrayBuffer()) })));
+  staged = staged.filter(isAudio); renderChips();
+  $('textBox').value = ''; autoGrow();
+  if (busy !== 'idle') { stopPlayback(); replyDone = true; }
+  focusLive(); setBusy('thinking');
+  window.api.submitText({ text, thinking: $('thinking').value, attachments });
+}
+function autoGrow() { const b = $('textBox'); b.style.height = 'auto'; b.style.height = Math.min(b.scrollHeight, 160) + 'px'; }
+$('textBox').addEventListener('input', () => { autoGrow(); render(); });
+$('textBox').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); sendText(); } });
 async function sendAudioFile(file) {
   const ctx = new AudioContext({ sampleRate: 16000 });          // decoding resamples to 16 kHz
   const buf = await ctx.decodeAudioData(await file.arrayBuffer()); ctx.close();

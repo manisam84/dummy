@@ -16,7 +16,8 @@ npm start
 ```
 The window follows the Claude desktop layout. In the composer:
 - **Live** (waveform): hands-free streaming conversation. Speak naturally; talking over the assistant interrupts it.
-- **Microphone**: record a single voice message, then press send.
+- **Text box**: type a message and press Enter (Shift+Enter for a new line). The reply is still spoken.
+- **Microphone**: dictate. Press it to start and again to stop; the transcribed voice then appears in the text box so you can edit it and send. (Pressing send while recording sends the recording as-is.) The original audio is still saved with the turn.
 - **+**: attach files or photos (images and text files go to the model; an audio file is sent as your spoken request). Ctrl+U also works.
 - **Thinking** (footer): Off / Low / Medium / High, sent to the LLM as `reasoning_effort`.
 Replies are always spoken; each turn is saved to the session and shows in the sidebar.
@@ -49,3 +50,5 @@ If your model is a true speech-to-speech model with its own protocol, replace `s
 - The build is unsigned, so Windows SmartScreen shows "Windows protected your PC": choose More info -> Run anyway.
 
 **Versioning:** builds are numbered `<major>.<minor>.<build>` (base in `package.json`). The build number is the GitHub Actions run number in CI, or the git commit count locally, e.g. `0.1.7`. It appears in the file name and next to the app name in the sidebar.
+
+**Logs:** `<userData>/logs/app.log` (Settings → Open log file, or View log on an error). It records each stage with timings and the underlying network error (e.g. ECONNREFUSED). Audio and API keys are never logged.
