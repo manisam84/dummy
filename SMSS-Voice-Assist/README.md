@@ -49,6 +49,6 @@ If your model is a true speech-to-speech model with its own protocol, replace `s
 - **Portable zip:** `npm run dist:portable` -> unzip and run `SMSS-Voice-Assist.exe`.
 - The build is unsigned, so Windows SmartScreen shows "Windows protected your PC": choose More info -> Run anyway.
 
-**Versioning:** builds are numbered `<major>.<minor>.<build>` (base in `package.json`). The build number is the GitHub Actions run number in CI, or the git commit count locally, e.g. `0.1.7`. It appears in the file name and next to the app name in the sidebar.
+**Versioning:** builds are numbered `<major>.<minor>.<build>` (major/minor in `package.json`). The build number is kept in `build-number.txt`; every `npm run dist` / `dist:portable` increases it by one, so each build gets a new version. Commit the file after building. CI builds use the committed value. The version appears in the file name and next to the app name in the sidebar.
 
 **Logs:** `<userData>/logs/app.log` (Settings → Open log file, or View log on an error). It records each stage with timings and the underlying network error (e.g. ECONNREFUSED). Audio and API keys are never logged.
