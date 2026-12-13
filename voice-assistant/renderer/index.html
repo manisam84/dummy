@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; media-src blob:; style-src 'self'; script-src 'self'">
+<title>Voice Assistant</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<aside id="sidebar">
+  <div class="side-head"><span>Sessions</span><button id="settingsBtn" title="Settings">⚙</button></div>
+  <ul id="sessionList"></ul>
+</aside>
+
+<main id="live">
+  <div id="orbWrap"><button id="orb" aria-label="Start or stop session"></button></div>
+  <div id="status">Tap to start talking</div>
+  <div id="caption"></div>
+  <div id="error" hidden></div>
+</main>
+
+<section id="detail" hidden>
+  <header><button id="backBtn">← Back</button><h2 id="detailTitle"></h2><button id="delBtn">Delete</button></header>
+  <div id="turns"></div>
+</section>
+
+<dialog id="settings">
+  <form method="dialog" id="settingsForm">
+    <h3>Local model endpoints</h3>
+    <fieldset><legend>Speech-to-text</legend>
+      <label>URL<input name="stt.url"></label><label>Model<input name="stt.model"></label>
+    </fieldset>
+    <fieldset><legend>LLM</legend>
+      <label>URL<input name="llm.url"></label><label>Model<input name="llm.model"></label>
+      <label>API key (optional)<input name="llm.apiKey" type="password"></label>
+      <label>System prompt<textarea name="llm.system" rows="3"></textarea></label>
+    </fieldset>
+    <fieldset><legend>Text-to-speech</legend>
+      <label>URL<input name="tts.url"></label><label>Model<input name="tts.model"></label>
+      <label>Voice<input name="tts.voice"></label>
+      <label>Format<select name="tts.format"><option>wav</option><option>mp3</option><option>opus</option></select></label>
+    </fieldset>
+    <fieldset><legend>Voice detection</legend>
+      <label>Sensitivity threshold (RMS)<input name="vad.threshold" type="number" step="0.001"></label>
+      <label>End-of-speech silence (ms)<input name="vad.silenceMs" type="number" step="50"></label>
+    </fieldset>
+    <menu><button value="cancel">Cancel</button><button value="save" id="saveBtn">Save</button></menu>
+  </form>
+</dialog>
+<script src="app.js"></script>
+</body>
+</html>

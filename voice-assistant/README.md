@@ -1,0 +1,36 @@
+# Voice Assistant (desktop)
+
+A Claude-style desktop app for talking to a **local model**. No chat box: you speak, your voice is streamed live,
+and the answer comes back as audio. Every session stores your recorded audio and the assistant's spoken audio
+(plus transcripts) on disk, and you can replay it from the sidebar.
+
+```
+mic → VAD → live PCM chunks → STT → streaming LLM → sentence splitter → TTS → audio queue → speakers
+                                                         (TTS starts on the first sentence, not the full reply)
+```
+
+## Run
+```
+npm install
+npm start
+```
+Click the orb to begin a session; click again to end it. Speak naturally (hands-free voice detection);
+talking over the assistant interrupts it (barge-in).
+
+Try it without any models: `npm run mock` (fake STT/LLM/TTS on :8099), then set all three URLs in ⚙ Settings
+to `http://localhost:8099/...`. `npm test` runs the pipeline tests.
+
+## Backends (⚙ Settings)
+All three use OpenAI-compatible HTTP APIs, so you can mix and match local servers:
+
+| Stage | Default URL | Examples |
+|---|---|---|
+| STT `POST /v1/audio/transcriptions` | `localhost:8080` | whisper.cpp server, faster-whisper-server |
+| LLM `POST /v1/chat/completions` (SSE) | `localhost:11434` | Ollama, LM Studio, llama.cpp |
+| TTS `POST /v1/audio/speech` | `localhost:8880` | Kokoro-FastAPI, Piper/openedai-speech |
+
+If your model is a true speech-to-speech model with its own protocol, replace `src/pipeline.js` (three small functions).
+
+## Session storage
+`<userData>/sessions/<id>/` — `session.json` plus `turnN-user.wav` and `turnN-replyK.*`. Config: `<userData>/config.json`.
+(Linux: `~/.config/voice-assistant`.)

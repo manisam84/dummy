@@ -1,0 +1,14 @@
+{
+  "name": "voice-assistant",
+  "version": "0.1.0",
+  "description": "Desktop voice UI for a local model: speak, stream, hear the answer. Sessions capture both sides as audio.",
+  "main": "src/main.js",
+  "scripts": {
+    "start": "electron .",
+    "mock": "node test/mock-backend.js",
+    "test": "node test/pipeline.test.js"
+  },
+  "devDependencies": {
+    "electron": "^33.0.0"
+  }
+}
