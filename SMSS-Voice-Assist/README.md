@@ -34,3 +34,8 @@ If your model is a true speech-to-speech model with its own protocol, replace `s
 ## Session storage
 `<userData>/sessions/<id>/` — `session.json` plus `turnN-user.wav` and `turnN-replyK.*`. Config: `<userData>/config.json`.
 (Linux: `~/.config/smss-voice-assist`.)
+
+## Windows build
+- **Installer (.exe):** run the "Build SMSS-Voice-Assist (Windows)" GitHub Action (Actions tab -> Run workflow, or any push touching this folder), then download `SMSS-Voice-Assist-Setup-<version>.exe` from the run's artifacts. Or on a Windows machine: `npm install && npm run dist`.
+- **Portable zip:** `npm run dist:portable` -> unzip and run `SMSS-Voice-Assist.exe`.
+- The build is unsigned, so Windows SmartScreen shows "Windows protected your PC": choose More info -> Run anyway.

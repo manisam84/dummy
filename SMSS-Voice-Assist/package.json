@@ -6,9 +6,45 @@
   "scripts": {
     "start": "electron .",
     "mock": "node test/mock-backend.js",
-    "test": "node test/pipeline.test.js"
+    "test": "node test/pipeline.test.js",
+    "dist": "electron-builder --win",
+    "dist:portable": "electron-builder --win zip"
   },
   "devDependencies": {
-    "electron": "^33.0.0"
-  }
+    "electron": "^33.0.0",
+    "electron-builder": "^25.1.8"
+  },
+  "productName": "SMSS-Voice-Assist",
+  "author": "SMSS",
+  "build": {
+    "appId": "com.smss.voiceassist",
+    "productName": "SMSS-Voice-Assist",
+    "files": [
+      "src/**",
+      "renderer/**",
+      "package.json"
+    ],
+    "directories": {
+      "output": "dist"
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "signAndEditExecutable": false
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "perMachine": false,
+      "artifactName": "SMSS-Voice-Assist-Setup-${version}.${ext}"
+    },
+    "artifactName": "SMSS-Voice-Assist-${version}-portable.${ext}"
+  },
+  "repository": "github:manisam84/dummy"
 }
