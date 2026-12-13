@@ -7,8 +7,8 @@
     "start": "electron .",
     "mock": "node test/mock-backend.js",
     "test": "node test/pipeline.test.js",
-    "dist": "electron-builder --win",
-    "dist:portable": "electron-builder --win zip"
+    "dist": "node scripts/build.js nsis",
+    "dist:portable": "node scripts/build.js zip"
   },
   "devDependencies": {
     "electron": "^33.0.0",

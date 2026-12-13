@@ -112,6 +112,7 @@ ipcMain.handle('sessions:list', () => store.list());
 ipcMain.handle('sessions:get', (_e, id) => store.get(path.basename(id)));
 ipcMain.handle('sessions:audio', (_e, id, file) => store.readAudio(id, file));
 ipcMain.handle('sessions:delete', (_e, id) => { if (current?.id === id) { turnAbort?.abort(); current = null; } store.remove(id); });
+ipcMain.handle('app:version', () => app.getVersion());
 ipcMain.handle('config:get', () => cfg);
 ipcMain.handle('config:set', (_e, next) => (cfg = config.save(app.getPath('userData'), next)));
 

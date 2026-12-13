@@ -279,6 +279,7 @@ $('thinking').onchange = async () => { cfg.llm.thinking = $('thinking').value; c
 
 (async () => {
   cfg = await window.api.getConfig();
+  window.api.getVersion().then((v) => { $('ver').textContent = '· v' + v; });
   $('modelName').textContent = cfg.llm.model; $('thinking').value = cfg.llm.thinking;
   const h = new Date().getHours();
   $('greetText').textContent = (h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening') + ', what’s on your mind?';

@@ -13,7 +13,7 @@ jobs:
         with: { node-version: 22 }
       - run: npm ci
       - run: npm test
-      - run: npx electron-builder --win nsis zip
+      - run: node scripts/build.js nsis zip
       - uses: actions/upload-artifact@v4
         with:
           name: SMSS-Voice-Assist-windows

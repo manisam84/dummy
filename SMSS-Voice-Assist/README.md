@@ -43,3 +43,5 @@ If your model is a true speech-to-speech model with its own protocol, replace `s
 - **Installer (.exe):** run the "Build SMSS-Voice-Assist (Windows)" GitHub Action (Actions tab -> Run workflow, or any push touching this folder), then download `SMSS-Voice-Assist-Setup-<version>.exe` from the run's artifacts. Or on a Windows machine: `npm install && npm run dist`.
 - **Portable zip:** `npm run dist:portable` -> unzip and run `SMSS-Voice-Assist.exe`.
 - The build is unsigned, so Windows SmartScreen shows "Windows protected your PC": choose More info -> Run anyway.
+
+**Versioning:** builds are numbered `<major>.<minor>.<build>` (base in `package.json`). The build number is the GitHub Actions run number in CI, or the git commit count locally, e.g. `0.1.7`. It appears in the file name and next to the app name in the sidebar.
