@@ -9,18 +9,27 @@ const { detectLLMServers, testEndpoint, pcm16ToWav, transcribe, streamChat, sent
 let win, store, cfg;
 
 // ---- request trace: last 10 HTTP requests (shown in the Debugging dashboard) ----
+let lastLLM = 0, warming = false;
+async function warm(reason) {
+  if (warming || turnBusy || Date.now() - lastLLM < 3 * 60 * 1000) return;   // models stay loaded a few minutes
+  warming = true;
+  try { log.info(`warming up LLM (${reason})`); await pipeline.warmLLM(cfg.llm); lastLLM = Date.now(); }
+  catch (e) { log.warn('LLM warm-up failed', e); }
+  finally { warming = false; }
+}
 const traces = [];
 let traceSeq = 0, traceTimer = null;
 const pushTraces = () => { traceTimer ||= setTimeout(() => { traceTimer = null; send('trace', traces); }, 100); };
 pipeline.setTracer({
   start(info) {
-    const rec = { id: ++traceSeq, at: Date.now(), status: null, statusText: '', resHeaders: {}, resBody: '', ms: null, error: null, done: false, ...info };
+    const rec = { id: ++traceSeq, at: Date.now(), marks: [], status: null, statusText: '', resHeaders: {}, resBody: '', ms: null, error: null, done: false, ...info };
     traces.unshift(rec); traces.length = Math.min(traces.length, 10);
     log.info(`#${rec.id} -> ${rec.method} ${rec.url} [${rec.stage}]`);
     log.debug(`#${rec.id} request headers: ${JSON.stringify(rec.reqHeaders)}\n#${rec.id} request body:\n${rec.reqBody}`);
     pushTraces();
     return {
-      response(status, statusText, headers) { rec.status = status; rec.statusText = statusText; rec.resHeaders = headers; log.debug(`#${rec.id} <- ${status} ${statusText} headers: ${JSON.stringify(headers)}`); pushTraces(); },
+      mark(label) { rec.marks.push({ label, ms: Date.now() - rec.at }); log.info(`#${rec.id} ${label} after ${Date.now() - rec.at} ms`); pushTraces(); },
+      response(status, statusText, headers) { rec.marks.push({ label: 'response headers', ms: Date.now() - rec.at }); rec.status = status; rec.statusText = statusText; rec.resHeaders = headers; log.debug(`#${rec.id} <- ${status} ${statusText} headers: ${JSON.stringify(headers)}`); pushTraces(); },
       chunk(t) { if (rec.resBody.length < 20000) rec.resBody += t; pushTraces(); },
       body(t) { rec.resBody = t.length > 20000 ? t.slice(0, 20000) + '\n…[truncated]' : t; },
       note(t) { rec.resBody += (rec.resBody ? '\n\n' : '') + t; },
@@ -111,11 +120,13 @@ async function runTurn(pcm, opts) {
     const messages = [...historyMessages(sess), { role: 'user', content: buildUserContent(userText, atts) }];
     let n = 0;
     const llm = { ...cfg.llm, thinking: turn.thinking };
+    lastLLM = Date.now();
     log.info(`turn ${id}: LLM -> ${llm.url} model=${llm.model} thinking=${llm.thinking} attachments=${atts.length} mode=${typed ? 'text (no TTS)' : 'voice'}`);
     if (typed) {
       // Text in -> text out: stream tokens straight to the screen; speech-to-text and text-to-speech are not called.
       let last = 0;
       for await (const tok of streamChat(llm, messages, ac.signal)) {
+        if (!turn.assistant.text) log.info(`turn ${id}: first answer token after ${Date.now() - t0} ms`);
         turn.assistant.text += tok;
         if (Date.now() - last > 60) { last = Date.now(); send('transcript', { role: 'assistant', text: turn.assistant.text }); }
       }
@@ -133,7 +144,8 @@ async function runTurn(pcm, opts) {
         send('audio', { data: audio.data, mime: audio.mime });   // play while the LLM is still generating
       }
     }
-    log.info(`turn ${id}: done, ${turn.assistant.audio.length} audio chunk(s)`);
+    lastLLM = Date.now();
+    log.info(`turn ${id}: done in ${Date.now() - t0} ms, ${turn.assistant.audio.length} audio chunk(s)`);
     send('reply-done');
   } catch (e) {
     if (ac.signal.aborted) { turn.interrupted = true; log.info(`turn ${id}: interrupted`); }
@@ -154,7 +166,7 @@ ipcMain.handle('session:new', () => {
   send('sessions-changed');
 });
 ipcMain.on('mic:chunk', (_e, buf) => { chunks.push(Buffer.from(buf)); });          // live stream of speech
-ipcMain.on('mic:discard', () => { chunks = []; });
+ipcMain.on('mic:discard', () => { chunks = []; warm('microphone opened'); });
 // Mic "uncheck": transcribe the recording and hand the text back for the text box (nothing is sent to the LLM yet).
 ipcMain.handle('voice:transcribe', async () => {
   const pcm = Buffer.concat(chunks);
@@ -193,6 +205,7 @@ ipcMain.handle('sessions:list', () => store.list());
 ipcMain.handle('sessions:get', (_e, id) => store.get(path.basename(id)));
 ipcMain.handle('sessions:audio', (_e, id, file) => store.readAudio(id, file));
 ipcMain.handle('sessions:delete', (_e, id) => { if (current?.id === id) { turnAbort?.abort(); current = null; } store.remove(id); });
+ipcMain.on('llm:warm', () => warm('user is about to send'));
 ipcMain.handle('trace:list', () => traces);
 ipcMain.handle('trace:clear', () => { traces.length = 0; send('trace', traces); });
 ipcMain.handle('log:open', () => { shell.showItemInFolder(log.path()); return log.path(); });
@@ -208,6 +221,7 @@ ipcMain.handle('config:get', () => cfg);
 ipcMain.handle('config:set', (_e, next) => {
   cfg = config.save(app.getPath('userData'), next);
   log.setLevel(cfg.debug.level);
+  lastLLM = 0; warm('settings saved');
   log.info(`settings saved: stt=${cfg.stt.url} llm=${cfg.llm.url} (${cfg.llm.model}) tts=${cfg.tts.url}`);
   return cfg;
 });
@@ -221,6 +235,7 @@ app.whenReady().then(() => {
   // Only the microphone may be requested by the page.
   electronSession.defaultSession.setPermissionRequestHandler((_wc, perm, cb) => cb(perm === 'media'));
   createWindow();
+  warm('app start');
   win.webContents.on('console-message', (_e, level, msg) => { if (level >= 2) log.warn('renderer: ' + msg); });   // warnings + errors from the UI
 });
 process.on('uncaughtException', (e) => log.error('uncaughtException', e));

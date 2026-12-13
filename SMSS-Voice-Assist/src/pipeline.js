@@ -34,7 +34,7 @@ function showHeaders(h) {
   return out;
 }
 
-const LABEL = { stt: 'speech-to-text', llm: 'the LLM', 'llm-models': 'the LLM', tts: 'text-to-speech' };
+const LABEL = { stt: 'speech-to-text', llm: 'the LLM', 'llm-models': 'the LLM', 'llm-warmup': 'the LLM', tts: 'text-to-speech' };
 
 // fetch with tracing and a friendly error when the server isn't reachable.
 // The trace record is attached to the response as res.rec.
@@ -85,7 +85,7 @@ async function* streamChat(cfg, messages, signal) {
   const res = await call('llm', cfg.url, { method: 'POST', headers, signal, body: JSON.stringify(body) }, showJson(body));
   await assertOk(res, 'LLM');
   const decoder = new TextDecoder();
-  let buf = '', text = '';
+  let buf = '', text = '', sawReasoning = false;
   try {
     for await (const chunk of res.body) {
       const piece = decoder.decode(chunk, { stream: true });
@@ -99,8 +99,9 @@ async function* streamChat(cfg, messages, signal) {
         const data = line.slice(5).trim();
         if (data === '[DONE]') { res.rec?.note(`assembled reply: ${text}`); res.rec?.end(); return; }
         try {
-          const delta = JSON.parse(data).choices?.[0]?.delta?.content;
-          if (delta) { text += delta; yield delta; }
+          const d = JSON.parse(data).choices?.[0]?.delta || {};
+          if (!sawReasoning && (d.reasoning || d.reasoning_content) && !text) { sawReasoning = true; res.rec?.mark('first reasoning token'); }
+          if (d.content) { if (!text) res.rec?.mark('first answer token'); text += d.content; yield d.content; }
         } catch { /* partial/keepalive line */ }
       }
     }
@@ -143,6 +144,16 @@ async function synthesize(cfg, text, signal) {
   const data = Buffer.from(await res.arrayBuffer());
   res.rec?.body(`[binary audio: ${mime}, ${data.length} bytes]`); res.rec?.end();
   return { data, mime, ext: cfg.format };
+}
+
+// Loads the model into memory (local servers unload idle models) so the first real request isn't a cold start.
+async function warmLLM(cfg) {
+  const headers = { 'Content-Type': 'application/json' };
+  if (cfg.apiKey) headers.Authorization = `Bearer ${cfg.apiKey}`;
+  const body = { model: cfg.model, messages: [{ role: 'user', content: 'hi' }], max_tokens: 1, stream: false };
+  const res = await call('llm-warmup', cfg.url, { method: 'POST', headers, body: JSON.stringify(body), signal: AbortSignal.timeout(120000) }, showJson(body));
+  const raw = await res.text(); res.rec?.body(raw); res.rec?.end(res.ok ? undefined : new Error(`HTTP ${res.status}`));
+  if (!res.ok) throw new Error(`LLM warm-up failed (${res.status})`);
 }
 
 // "Test connection" for Settings. Uses the unsaved form values.
@@ -192,4 +203,4 @@ async function detectLLMServers(candidates = LLM_CANDIDATES, host = 'localhost')
   return (await Promise.all(candidates.map(probe))).filter(Boolean);
 }
 
-module.exports = { setTracer, detectLLMServers, testEndpoint, pcm16ToWav, transcribe, streamChat, sentences, synthesize };
+module.exports = { warmLLM, setTracer, detectLLMServers, testEndpoint, pcm16ToWav, transcribe, streamChat, sentences, synthesize };

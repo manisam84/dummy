@@ -13,6 +13,7 @@ contextBridge.exposeInMainWorld('api', {
   getSession: (id) => ipcRenderer.invoke('sessions:get', id),
   getAudio: (id, file) => ipcRenderer.invoke('sessions:audio', id, file),
   deleteSession: (id) => ipcRenderer.invoke('sessions:delete', id),
+  warmLLM: () => ipcRenderer.send('llm:warm'),
   listTraces: () => ipcRenderer.invoke('trace:list'),
   clearTraces: () => ipcRenderer.invoke('trace:clear'),
   onTrace: on('trace'),

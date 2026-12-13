@@ -128,7 +128,7 @@ async function sendText() {
   window.api.submitText({ text, thinking: $('thinking').value, attachments });
 }
 function autoGrow() { const b = $('textBox'); b.style.height = 'auto'; b.style.height = Math.min(b.scrollHeight, 160) + 'px'; }
-$('textBox').addEventListener('input', () => { autoGrow(); render(); });
+$('textBox').addEventListener('input', () => { autoGrow(); render(); window.api.warmLLM(); });   // warm the model while the user types
 $('textBox').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); sendText(); } });
 async function sendAudioFile(file) {
   const ctx = new AudioContext({ sampleRate: 16000 });          // decoding resamples to 16 kHz
@@ -373,7 +373,7 @@ $('thinking').onchange = async () => { cfg.llm.thinking = $('thinking').value; c
 })();
 
 // ---------- Debugging dashboard: last 10 requests ----------
-const STAGE = { stt: 'Speech-to-text', llm: 'LLM', 'llm-models': 'LLM (model list)', tts: 'Text-to-speech' };
+const STAGE = { stt: 'Speech-to-text', llm: 'LLM', 'llm-warmup': 'LLM (warm-up)', 'llm-models': 'LLM (model list)', tts: 'Text-to-speech' };
 const expanded = new Set();
 const fmtMs = (ms) => (ms == null ? '…' : ms >= 1000 ? (ms / 1000).toFixed(2) + ' s' : ms + ' ms');
 const pre = (t) => { const p = document.createElement('pre'); p.textContent = t; return p; };
@@ -397,15 +397,17 @@ function renderTraces(list) {
     cell(`${t.method} ${t.url}`, 'url');
     const bad = t.error || (t.status && t.status >= 400);
     cell(t.error ? `✕ ${t.error}` : t.status ? `${t.status} ${t.statusText || ''}` : 'sending…', bad ? 'st-bad' : t.done ? 'st-ok' : 'st-run');
+    const ft = t.marks?.find((m) => m.label === 'first answer token');
+    cell(ft ? fmtMs(ft.ms) : t.stage === 'llm' ? '–' : '');
     cell(fmtMs(t.ms));
     tr.onclick = () => { expanded.has(t.id) ? expanded.delete(t.id) : expanded.add(t.id); renderTraces(list); };
     body.append(tr);
     if (expanded.has(t.id)) {
-      const d = document.createElement('tr'); d.className = 'detail'; const td = document.createElement('td'); td.colSpan = 6;
+      const d = document.createElement('tr'); d.className = 'detail'; const td = document.createElement('td'); td.colSpan = 7;
       const g = document.createElement('div'); g.className = 'panes';
       g.append(
         pane('Request sent', pre(`${t.method} ${t.url}`), pre(JSON.stringify(t.reqHeaders, null, 2)), pre(t.reqBody || '(no body)')),
-        pane('Response received', pre(t.status ? `${t.status} ${t.statusText || ''}  (${fmtMs(t.ms)})` : t.error || 'waiting…'), pre(JSON.stringify(t.resHeaders || {}, null, 2)), pre(t.resBody || '(no body yet)')),
+        pane('Response received', pre((t.marks || []).map((m) => `${String(m.ms).padStart(6)} ms  ${m.label}`).join('\n') || '(no timeline)'), pre(t.status ? `${t.status} ${t.statusText || ''}  (${fmtMs(t.ms)})` : t.error || 'waiting…'), pre(JSON.stringify(t.resHeaders || {}, null, 2)), pre(t.resBody || '(no body yet)')),
       );
       td.append(g); d.append(td); body.append(d);
     }

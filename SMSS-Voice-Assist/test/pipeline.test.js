@@ -56,7 +56,7 @@ const fs = require('fs'), os = require('os'), path = require('path');
   // request tracing for the Debugging dashboard
   const recs = [];
   require('../src/pipeline').setTracer({ start: (info) => { const r = { ...info, body: '', chunks: '', ended: 0 }; recs.push(r);
-    return { response: (st) => { r.status = st; }, chunk: (t) => { r.chunks += t; }, body: (b) => { r.body = b; }, note: () => {}, end: (e) => { r.ended++; r.err = e; } }; } });
+    return { response: (st) => { r.status = st; }, chunk: (t) => { r.chunks += t; }, body: (b) => { r.body = b; }, note: () => {}, mark: (l) => { (r.marks ||= []).push(l); }, end: (e) => { r.ended++; r.err = e; } }; } });
   await transcribe({ url: base + '/v1/audio/transcriptions', model: 'x' }, wav);
   for await (const _ of streamChat({ url: base + '/v1/chat/completions', model: 'x', apiKey: 'sk-secret999' }, [{ role: 'user', content: 'x'.repeat(1000) }])) { /* drain */ }
   await synthesize({ url: base + '/v1/audio/speech', model: 'x', voice: 'v', format: 'wav' }, 'hi');
@@ -68,6 +68,22 @@ const fs = require('fs'), os = require('os'), path = require('path');
   assert.ok(!recs[1].reqBody.includes('x'.repeat(500)));             // long strings are shortened in the display
   assert.match(recs[2].body, /binary audio/);
   assert.ok(recs.every((r) => r.ended >= 1));
+  // slow reasoning model: timeline shows reasoning first, answer much later
+  const http = require('http');
+  const slow = http.createServer((req, res) => {
+    req.resume(); res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+    res.write(`data: ${JSON.stringify({ choices: [{ delta: { reasoning: 'hmm' } }] })}\n\n`);
+    setTimeout(() => { res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: 'Four.' } }] })}\n\ndata: [DONE]\n\n`); res.end(); }, 150);
+  });
+  await new Promise((r) => slow.listen(0, r));
+  recs.length = 0;
+  let out2 = ''; for await (const t of streamChat({ url: `http://localhost:${slow.address().port}/x`, model: 'x' }, [])) out2 += t;
+  assert.strictEqual(out2, 'Four.');
+  assert.deepStrictEqual(recs[0].marks, ['first reasoning token', 'first answer token']);
+  slow.close();
+  recs.length = 0;
+  await require('../src/pipeline').warmLLM({ url: base + '/v1/chat/completions', model: 'x' });
+  assert.strictEqual(recs[0].stage, 'llm-warmup');
   require('../src/pipeline').setTracer(null);
 
   srv.close();

@@ -53,4 +53,6 @@ If your model is a true speech-to-speech model with its own protocol, replace `s
 
 **Debugging** (sidebar, and Settings → Debugging): choose a log level (Error / Warn / Info / Debug). Debug records every request and response, headers and bodies, in the log file (audio is summarized and API keys are masked). The **Request dashboard** lists the last 10 HTTP requests with stage, status and duration; click a row to see the request sent and the response received.
 
+**Slow first reply?** The dashboard's *First token* column and each request's timeline show where the time goes: `response headers`, `first reasoning token` (a thinking model is reasoning before it answers) and `first answer token`. Two common causes: the local server was unloading an idle model (the app now warms the model at start, when you open the mic or start typing, and after saving settings), or a reasoning model is thinking. Keep **Thinking** set to Off for fast voice replies (the default).
+
 **Logs:** `<userData>/logs/app.log` (Settings → Open log file, or View log on an error). It records each stage with timings and the underlying network error (e.g. ECONNREFUSED). Audio and API keys are never logged.
