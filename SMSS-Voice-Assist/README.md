@@ -57,4 +57,6 @@ If your model is a true speech-to-speech model with its own protocol, replace `s
 
 **Logs:** `<userData>/logs/app.log` (Settings → Open log file, or View log on an error). It records each stage with timings and the underlying network error (e.g. ECONNREFUSED). Audio and API keys are never logged.
 
+**Conversation memory:** each request carries the system prompt plus the last 10 turns, capped at 8000 characters of history (Settings → LLM). This keeps replies fast and stops a small context window from silently dropping the start of the chat.
+
 **Bugs:** reported bugs and their regression tests are listed in [BUGS.md](BUGS.md).

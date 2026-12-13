@@ -97,6 +97,8 @@
         <option value="chat_template_kwargs">chat_template_kwargs.enable_thinking (llama.cpp, vLLM)</option>
         <option value="none">Don't send anything</option></select></label>
       <label>System prompt<textarea name="llm.system" rows="3"></textarea></label>
+      <label>Conversation memory: past turns sent (0 = none)<input name="llm.memoryTurns" type="number" min="0" step="1"></label>
+      <label>Conversation memory: max characters of history (about 4 per token)<input name="llm.memoryChars" type="number" min="0" step="500"></label>
     <div class="testrow"><button type="button" class="test">Test connection</button><span class="dot"></span><div class="result"></div></div></fieldset>
     <fieldset data-kind="tts"><legend>Text-to-speech</legend>
       <div class="epbar"><select class="preset"><option value="">Preset…</option></select></div>

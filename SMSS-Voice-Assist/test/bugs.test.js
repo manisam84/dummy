@@ -143,6 +143,42 @@ bug('BUG-005', 'Session "..." menu button was visible when there was no session 
   assert.match(html, /id="menuBtn"[^>]*hidden/);           // starts hidden until a session is open
 });
 
+bug('BUG-006', 'Conversation history was sent to the model without any limit', async () => {
+  const { srv, hits, base } = await recordingServer();
+  const mkSess = (n, len = 50) => ({ id: 's', turns: Array.from({ length: n }, (_, i) => ({ id: i + 1, user: { text: `q${i + 1} ` + 'x'.repeat(len) }, assistant: { text: `a${i + 1} ` + 'y'.repeat(len) } })) });
+  const cfg = config.load(tmp());
+  // config objects must not share state with the defaults (mutating one must not leak into the next load)
+  const probe = config.load(tmp()); probe.llm.memoryTurns = 99;
+  assert.strictEqual(config.load(tmp()).llm.memoryTurns, 10);
+  assert.strictEqual(config.DEFAULTS.llm.memoryTurns, 10);
+  // defaults: system prompt + at most 10 past turns, newest kept, oldest dropped
+  let msgs = turnMod.historyMessages(cfg, mkSess(30));
+  assert.strictEqual(msgs[0].role, 'system');
+  assert.strictEqual(msgs.length, 1 + 2 * cfg.llm.memoryTurns);
+  assert.match(msgs.at(-2).content, /^q30 /); assert.match(msgs[1].content, /^q21 /);
+  // character budget: very long turns are dropped oldest-first, never the newest; system prompt always stays
+  cfg.llm.memoryChars = 1000;
+  msgs = turnMod.historyMessages(cfg, mkSess(10, 300));
+  assert.ok(msgs.slice(1).reduce((n, m) => n + m.content.length, 0) <= 1000);
+  assert.match(msgs.at(-2).content, /^q10 /); assert.strictEqual(msgs[0].role, 'system');
+  // 0 turns = no memory
+  cfg.llm.memoryTurns = 0;
+  assert.strictEqual(turnMod.historyMessages(cfg, mkSess(5)).length, 1);
+  // end to end: what the server actually receives after 25 past turns is bounded
+  const store = new SessionStore(tmp()), sess = store.create();
+  for (let i = 0; i < 25; i++) store.addTurn(sess, { id: i + 1, user: { text: `question ${i + 1}`, attachments: [] }, assistant: { text: `answer ${i + 1}`, audio: [] } });
+  const live = store.get(sess.id);
+  const c2 = config.load(tmp()); c2.llm.url = base + '/v1/chat/completions'; c2.llm.thinking = 'off';
+  const opts = { text: 'latest question' };
+  const turn = turnMod.newTurn({ sess: live, pcm: Buffer.alloc(0), opts, cfg: c2 });
+  await turnMod.processTurn(turn, { pcm: Buffer.alloc(0), opts, cfg: c2, sess: live, store, send() {}, log, signal: undefined });
+  const body = hits.find((h) => h.path === '/v1/chat/completions').body;
+  assert.strictEqual(body.messages.length, 1 + 2 * c2.llm.memoryTurns + 1);   // system + 10 turns + the new message
+  assert.strictEqual(body.messages.at(-1).content, 'latest question');
+  assert.match(body.messages[1].content, /question 16/);                       // turns 1-15 were not sent
+  srv.close();
+});
+
 // ---------------------------------------------------------------------------------------------
 (async () => {
   let failed = 0;

@@ -11,6 +11,7 @@ Tracked in the Linear project [SMSS Voice Assist](https://linear.app/smss/projec
 | BUG-003 | [SMS-6](https://linear.app/smss/issue/SMS-6) | Thinking = Off was never sent to the model | Fixed | `BUG-003` |
 | BUG-004 | [SMS-7](https://linear.app/smss/issue/SMS-7) | LLM request took 24 s | Mitigated, cause unconfirmed | `BUG-004` |
 | BUG-005 | [SMS-8](https://linear.app/smss/issue/SMS-8) | Session "…" menu visible with no session | Fixed | `BUG-005` |
+| BUG-006 | [SMS-10](https://linear.app/smss/issue/SMS-10) | Conversation history sent to the model with no limit | Fixed | `BUG-006` |
 
 ## BUG-001: "fetch failed" with no detail
 - **Reported:** the screen showed only `fetch failed`.
@@ -57,3 +58,16 @@ Tracked in the Linear project [SMSS Voice Assist](https://linear.app/smss/projec
 - **Cause:** `.icon { display: grid }` overrode the `hidden` attribute.
 - **Fix:** `[hidden] { display: none !important }` in `renderer/style.css`.
 - **Test:** the stylesheet has the rule and the button starts `hidden`.
+
+## BUG-006: Conversation history sent with no limit
+- **Reported:** the context carried with each request had no limit.
+- **Cause:** every request included the whole session. Requests slow down as a session grows, and once the model's context
+  window overflows (Ollama defaults to about 4K tokens) the oldest text, even the system prompt, can be cut off silently.
+- **Fix:** `historyMessages()` in `src/turn.js` sends the system prompt plus the most recent turns, within a turn limit
+  (default 10) and a character budget (default 8000, about 2000 tokens). Oldest turns go first, the new message is always
+  kept, and unanswered (interrupted) turns are skipped. Settings → LLM → Conversation memory changes both (0 turns = none).
+  The log shows `context = system prompt + K of N past turns`. Also fixed: `config.load()` shared nested objects with the
+  defaults.
+- **Test:** turn limit, character budget, zero memory, the real request body after 25 past turns, and no shared defaults.
+- **Tuning:** if your model has a large context window you can raise both limits. Attached text files are added to the
+  current message on top of this budget (up to 20,000 characters each).

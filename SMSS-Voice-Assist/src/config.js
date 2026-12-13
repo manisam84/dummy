@@ -10,6 +10,8 @@ const DEFAULTS = {
     url: 'http://localhost:11434/v1/chat/completions',
     model: 'llama3.2',
     apiKey: '',
+    memoryTurns: 10,                    // past turns sent with each request (0 = no memory)
+    memoryChars: 8000,                  // cap on history text (~2000 tokens); oldest turns are dropped first
     thinking: 'off',                    // off | low | medium | high
     thinkingParam: 'reasoning_effort',  // how the level is sent: reasoning_effort | chat_template_kwargs | none
     system:
@@ -48,14 +50,14 @@ function merge(a, b) {
 
 function load(dir) {
   try {
-    return merge(DEFAULTS, JSON.parse(fs.readFileSync(path.join(dir, 'config.json'), 'utf8')));
+    return merge(structuredClone(DEFAULTS), JSON.parse(fs.readFileSync(path.join(dir, 'config.json'), 'utf8')));
   } catch {
-    return merge(DEFAULTS, {});
+    return structuredClone(DEFAULTS);
   }
 }
 
 function save(dir, cfg) {
-  const merged = merge(DEFAULTS, cfg);
+  const merged = merge(structuredClone(DEFAULTS), cfg);
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify(merged, null, 2));
   return merged;

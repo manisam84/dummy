@@ -6,12 +6,21 @@ const pipeline = require('./pipeline');
 const TEXT_EXT = /\.(txt|md|csv|json|log|js|ts|py|html|css|yml|yaml|xml|sh)$/i;
 const safeName = (n) => path.basename(String(n)).replace(/[^\w.\- ]+/g, '_').slice(0, 80) || 'file';
 
+// Conversation memory. Sending the whole session makes every request slower, and a local model's context window
+// (Ollama defaults to ~4K tokens) silently cuts off the oldest text, even the system prompt, once it overflows.
+// So send the system prompt + the most recent turns, within a turn count AND a character budget (~4 chars/token).
+// Oldest turns are dropped first; turns the assistant never answered (interrupted) are skipped.
 function historyMessages(cfg, sess) {
+  const maxTurns = cfg.llm.memoryTurns ?? 10;
+  const maxChars = cfg.llm.memoryChars ?? 8000;
+  let turns = maxTurns > 0 ? sess.turns.filter((t) => t.user.text && t.assistant.text).slice(-maxTurns) : [];
+  const size = (t) => t.user.text.length + t.assistant.text.length;
+  let total = turns.reduce((n, t) => n + size(t), 0);
+  while (turns.length && total > maxChars) total -= size(turns.shift());
   const msgs = [{ role: 'system', content: cfg.llm.system }];
-  for (const t of sess.turns) {
-    msgs.push({ role: 'user', content: t.user.text });
-    msgs.push({ role: 'assistant', content: t.assistant.text });
-  }
+  for (const t of turns) msgs.push({ role: 'user', content: t.user.text }, { role: 'assistant', content: t.assistant.text });
+  msgs.kept = turns.length;
+  msgs.total = sess.turns.length;
   return msgs;
 }
 
@@ -56,7 +65,9 @@ async function processTurn(turn, { pcm, opts, cfg, sess, store, send, log, signa
   atts.forEach((a, i) => turn.user.attachments.push({ name: a.name, mime: a.mime, file: store.addFile(sess, `turn${id}-att${i + 1}-${a.name}`, a.data) }));
   send('transcript', { role: 'user', text: userText, attachments: turn.user.attachments });
 
-  const messages = [...historyMessages(cfg, sess), { role: 'user', content: buildUserContent(userText, atts) }];
+  const history = historyMessages(cfg, sess);
+  log.info(`turn ${id}: context = system prompt + ${history.kept} of ${history.total} past turns (${history.slice(1).reduce((n, m) => n + m.content.length, 0)} chars)`);
+  const messages = [...history, { role: 'user', content: buildUserContent(userText, atts) }];
   const llm = { ...cfg.llm, thinking: turn.thinking };
   log.info(`turn ${id}: thinking=${llm.thinking} -> sending ${JSON.stringify(pipeline.thinkingParams(llm)) || '{}'} (${llm.thinkingParam})`);
   log.info(`turn ${id}: LLM -> ${llm.url} model=${llm.model} attachments=${atts.length} mode=${typed ? 'text (no TTS)' : 'voice'}`);
