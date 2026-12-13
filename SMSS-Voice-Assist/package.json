@@ -6,7 +6,7 @@
   "scripts": {
     "start": "electron .",
     "mock": "node test/mock-backend.js",
-    "test": "node test/pipeline.test.js",
+    "test": "node test/pipeline.test.js && node test/bugs.test.js",
     "dist": "node scripts/build.js nsis",
     "dist:portable": "node scripts/build.js zip"
   },

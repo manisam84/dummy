@@ -4,7 +4,8 @@ const path = require('path');
 const config = require('./config');
 const { SessionStore } = require('./sessions');
 const pipeline = require('./pipeline');
-const { detectLLMServers, testEndpoint, pcm16ToWav, transcribe, streamChat, sentences, synthesize } = pipeline;
+const turnMod = require('./turn');
+const { detectLLMServers, testEndpoint, pcm16ToWav, transcribe } = pipeline;
 
 let win, store, cfg;
 
@@ -62,95 +63,24 @@ function createWindow() {
   win.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
 }
 
-function historyMessages(current) {
-  const msgs = [{ role: 'system', content: cfg.llm.system }];
-  for (const t of current.turns) {
-    msgs.push({ role: 'user', content: t.user.text });
-    msgs.push({ role: 'assistant', content: t.assistant.text });
-  }
-  return msgs;
-}
-
-const TEXT_EXT = /\.(txt|md|csv|json|log|js|ts|py|html|css|yml|yaml|xml|sh)$/i;
-const safeName = (n) => path.basename(String(n)).replace(/[^\w.\- ]+/g, '_').slice(0, 80) || 'file';
-
 function ensureSession() {
   if (!current) { current = store.create(); send('session', { id: current.id }); }
   return current;
-}
-
-// Uploaded files: images go to the model as image_url parts, text files are inlined.
-function buildUserContent(text, atts) {
-  let body = text;
-  const images = [];
-  for (const a of atts) {
-    if (a.mime.startsWith('image/')) images.push({ type: 'image_url', image_url: { url: `data:${a.mime};base64,${a.data.toString('base64')}` } });
-    else if (a.mime.startsWith('text/') || TEXT_EXT.test(a.name)) body += `\n\n[Attached file: ${a.name}]\n${a.data.toString('utf8').slice(0, 20000)}`;
-    else body += `\n\n[Attached file: ${a.name} (type not readable by the model)]`;
-  }
-  return images.length ? [{ type: 'text', text: body }, ...images] : body;
 }
 
 async function runTurn(pcm, opts) {
   const ac = (turnAbort = new AbortController());
   turnBusy = true;
   const sess = ensureSession();
-  const id = sess.turns.length + 1;
-  const atts = (opts.attachments || []).map((a) => ({ name: safeName(a.name), mime: a.mime || '', data: Buffer.from(a.data) }));
-  const typed = typeof opts.text === 'string';          // text box / dictation: no speech-to-text needed
-  const turn = { id, at: Date.now(), source: opts.source || (typed ? 'text' : 'voice'),
-    user: { audio: null, text: '', ms: Math.round((pcm.length / 2 / 16000) * 1000), attachments: [] },
-    assistant: { audio: [], text: '' }, thinking: opts.thinking || cfg.llm.thinking };
+  const turn = turnMod.newTurn({ sess, pcm, opts, cfg });
   try {
     send('state', 'thinking');
-    const t0 = Date.now();
-    let userText;
-    if (typed) userText = opts.text.trim();
-    else {
-      log.info(`turn ${id}: STT -> ${cfg.stt.url} (${turn.user.ms} ms of audio)`);
-      userText = await transcribe(cfg.stt, pcm16ToWav(pcm), ac.signal);
-      log.info(`turn ${id}: STT ok in ${Date.now() - t0} ms, ${userText.length} chars`);
-    }
-    if (pcm.length) turn.user.audio = store.addFile(sess, `turn${id}-user.wav`, pcm16ToWav(pcm));
-    if (!userText) { send('state', 'idle'); return; }   // noise, nothing said
-    turn.user.text = userText;
-    atts.forEach((a, i) => turn.user.attachments.push({ name: a.name, mime: a.mime, file: store.addFile(sess, `turn${id}-att${i + 1}-${a.name}`, a.data) }));
-    send('transcript', { role: 'user', text: userText, attachments: turn.user.attachments });
-
-    const messages = [...historyMessages(sess), { role: 'user', content: buildUserContent(userText, atts) }];
-    let n = 0;
-    const llm = { ...cfg.llm, thinking: turn.thinking };
     lastLLM = Date.now();
-    log.info(`turn ${id}: thinking=${llm.thinking} -> sending ${JSON.stringify(pipeline.thinkingParams(llm)) || '{}'} (${llm.thinkingParam})`);
-    log.info(`turn ${id}: LLM -> ${llm.url} model=${llm.model} thinking=${llm.thinking} attachments=${atts.length} mode=${typed ? 'text (no TTS)' : 'voice'}`);
-    if (typed) {
-      // Text in -> text out: stream tokens straight to the screen; speech-to-text and text-to-speech are not called.
-      let last = 0;
-      for await (const tok of streamChat(llm, messages, ac.signal)) {
-        if (!turn.assistant.text) log.info(`turn ${id}: first answer token after ${Date.now() - t0} ms`);
-        turn.assistant.text += tok;
-        if (Date.now() - last > 60) { last = Date.now(); send('transcript', { role: 'assistant', text: turn.assistant.text }); }
-      }
-      turn.assistant.text = turn.assistant.text.trim();
-      send('transcript', { role: 'assistant', text: turn.assistant.text });
-    } else {
-      for await (const sentence of sentences(streamChat(llm, messages, ac.signal))) {
-        turn.assistant.text += (turn.assistant.text ? ' ' : '') + sentence;
-        send('transcript', { role: 'assistant', text: turn.assistant.text });
-        const t1 = Date.now();
-        const audio = await synthesize(cfg.tts, sentence, ac.signal);
-        log.info(`turn ${id}: TTS chunk ${n + 1} ok in ${Date.now() - t1} ms (${audio.data.length} bytes, ${audio.mime})`);
-        const name = store.addFile(sess, `turn${id}-reply${++n}.${audio.ext}`, audio.data);
-        turn.assistant.audio.push({ file: name, text: sentence });
-        send('audio', { data: audio.data, mime: audio.mime });   // play while the LLM is still generating
-      }
-    }
+    await turnMod.processTurn(turn, { pcm, opts, cfg, sess, store, send, log, signal: ac.signal });
     lastLLM = Date.now();
-    log.info(`turn ${id}: done in ${Date.now() - t0} ms, ${turn.assistant.audio.length} audio chunk(s)`);
-    send('reply-done');
   } catch (e) {
-    if (ac.signal.aborted) { turn.interrupted = true; log.info(`turn ${id}: interrupted`); }
-    else { log.error(`turn ${id} failed`, e); send('error', e.message); }
+    if (ac.signal.aborted) { turn.interrupted = true; log.info(`turn ${turn.id}: interrupted`); }
+    else { log.error(`turn ${turn.id} failed`, e); send('error', e.message); }
   } finally {
     // Persist whatever was captured, even for interrupted turns.
     if (turn.user.text) store.addTurn(sess, turn);

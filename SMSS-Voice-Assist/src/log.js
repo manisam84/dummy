@@ -18,7 +18,8 @@ const redact = (s) => String(s).replace(/(Bearer\s+)[\w.\-]+/gi, '$1***');
 function describe(e) {
   if (!(e instanceof Error)) return String(e);
   const c = e.cause;
-  return redact(`${e.name}: ${e.message}` + (c ? ` | cause: ${c.code || ''} ${c.message || c}` : '') + (e.stack ? `\n${e.stack.split('\n').slice(1, 4).join('\n')}` : ''));
+  const code = c?.code || c?.errors?.find((x) => x.code)?.code || '';
+  return redact(`${e.name}: ${e.message}` + (c ? ` | cause: ${code} ${c.message || c}` : '') + (e.stack ? `\n${e.stack.split('\n').slice(1, 4).join('\n')}` : ''));
 }
 
 function write(level, msg, extra) {

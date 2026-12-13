@@ -34,6 +34,9 @@ function showHeaders(h) {
   return out;
 }
 
+// Node reports refused connections as AggregateError (one entry per address tried), so the code is nested.
+const netCode = (e) => e?.cause?.code || e?.cause?.errors?.find((x) => x.code)?.code || e?.code || e?.errors?.find((x) => x.code)?.code || '';
+
 const LABEL = { stt: 'speech-to-text', llm: 'the LLM', 'llm-models': 'the LLM', 'llm-warmup': 'the LLM', tts: 'text-to-speech' };
 
 // fetch with tracing and a friendly error when the server isn't reachable.
@@ -48,7 +51,7 @@ async function call(stage, url, init, reqBody = '') {
   } catch (e) {
     rec?.end(e);
     if (init.signal?.aborted) throw e;
-    throw new Error(`Cannot reach ${LABEL[stage]} at ${url} (${e.cause?.code || e.message}). Is the server running? Check Settings.`);
+    throw new Error(`Cannot reach ${LABEL[stage]} at ${url} (${netCode(e) || e.cause?.message || e.message}). Is the server running? Check Settings.`);
   }
 }
 
