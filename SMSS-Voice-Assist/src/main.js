@@ -15,7 +15,7 @@ const send = (ch, payload) => win && !win.isDestroyed() && win.webContents.send(
 function createWindow() {
   win = new BrowserWindow({
     width: 1000, height: 700, minWidth: 760, minHeight: 520,
-    backgroundColor: '#1a1917', title: 'Voice Assistant',
+    backgroundColor: '#1a1917', title: 'SMSS-Voice-Assist',
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true },
   });
   win.removeMenu();

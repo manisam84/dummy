@@ -1,4 +1,4 @@
-# Voice Assistant (desktop)
+# SMSS-Voice-Assist (desktop)
 
 A Claude-style desktop app for talking to a **local model**. No chat box: you speak, your voice is streamed live,
 and the answer comes back as audio. Every session stores your recorded audio and the assistant's spoken audio
@@ -33,4 +33,4 @@ If your model is a true speech-to-speech model with its own protocol, replace `s
 
 ## Session storage
 `<userData>/sessions/<id>/` — `session.json` plus `turnN-user.wav` and `turnN-replyK.*`. Config: `<userData>/config.json`.
-(Linux: `~/.config/voice-assistant`.)
+(Linux: `~/.config/smss-voice-assist`.)
