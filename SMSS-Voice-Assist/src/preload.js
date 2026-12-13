@@ -2,10 +2,9 @@ const { contextBridge, ipcRenderer } = require('electron');
 const on = (ch) => (fn) => { const h = (_e, p) => fn(p); ipcRenderer.on(ch, h); return () => ipcRenderer.off(ch, h); };
 
 contextBridge.exposeInMainWorld('api', {
-  startSession: () => ipcRenderer.invoke('session:start'),
-  stopSession: () => ipcRenderer.invoke('session:stop'),
+  newSession: () => ipcRenderer.invoke('session:new'),
   micChunk: (buf) => ipcRenderer.send('mic:chunk', buf),
-  micEnd: () => ipcRenderer.send('mic:end'),
+  submitTurn: (opts) => ipcRenderer.send('turn:end', opts),
   micDiscard: () => ipcRenderer.send('mic:discard'),
   bargeIn: () => ipcRenderer.send('barge-in'),
   listSessions: () => ipcRenderer.invoke('sessions:list'),
@@ -14,6 +13,6 @@ contextBridge.exposeInMainWorld('api', {
   deleteSession: (id) => ipcRenderer.invoke('sessions:delete', id),
   getConfig: () => ipcRenderer.invoke('config:get'),
   setConfig: (c) => ipcRenderer.invoke('config:set', c),
-  onState: on('state'), onTranscript: on('transcript'), onAudio: on('audio'),
+  onState: on('state'), onSession: on('session'), onTranscript: on('transcript'), onAudio: on('audio'),
   onReplyDone: on('reply-done'), onError: on('error'), onSessionsChanged: on('sessions-changed'),
 });

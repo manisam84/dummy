@@ -10,6 +10,7 @@ const DEFAULTS = {
     url: 'http://localhost:11434/v1/chat/completions',
     model: 'llama3.2',
     apiKey: '',
+    thinking: 'medium',   // off | low | medium | high, sent as reasoning_effort
     system:
       'You are a voice assistant. Your replies are spoken aloud, so answer in short, natural sentences. No markdown, lists, or emoji.',
   },

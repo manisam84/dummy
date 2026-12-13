@@ -28,7 +28,7 @@ class SessionStore {
   list() {
     return fs.readdirSync(this.root)
       .map((id) => { try { return this.get(id); } catch { return null; } })
-      .filter(Boolean)
+      .filter((s) => s && s.turns.length > 0)
       .sort((a, b) => b.startedAt - a.startedAt)
       .map(({ id, startedAt, endedAt, title, turns }) => ({ id, startedAt, endedAt, title, turns: turns.length }));
   }

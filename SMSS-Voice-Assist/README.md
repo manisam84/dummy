@@ -14,8 +14,12 @@ mic → VAD → live PCM chunks → STT → streaming LLM → sentence splitter 
 npm install
 npm start
 ```
-Click the orb to begin a session; click again to end it. Speak naturally (hands-free voice detection);
-talking over the assistant interrupts it (barge-in).
+The window follows the Claude desktop layout. In the composer:
+- **Live** (waveform): hands-free streaming conversation. Speak naturally; talking over the assistant interrupts it.
+- **Microphone**: record a single voice message, then press send.
+- **+**: attach files or photos (images and text files go to the model; an audio file is sent as your spoken request). Ctrl+U also works.
+- **Thinking** (footer): Off / Low / Medium / High, sent to the LLM as `reasoning_effort`.
+Replies are always spoken; each turn is saved to the session and shows in the sidebar.
 
 Try it without any models: `npm run mock` (fake STT/LLM/TTS on :8099), then set all three URLs in ⚙ Settings
 to `http://localhost:8099/...`. `npm test` runs the pipeline tests.

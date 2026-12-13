@@ -44,7 +44,10 @@ async function* streamChat(cfg, messages, signal) {
     method: 'POST',
     headers,
     signal,
-    body: JSON.stringify({ model: cfg.model, messages, stream: true }),
+    body: JSON.stringify({
+      model: cfg.model, messages, stream: true,
+      ...(cfg.thinking && cfg.thinking !== 'off' ? { reasoning_effort: cfg.thinking } : {}),
+    }),
   });
   await assertOk(res, 'LLM');
   const decoder = new TextDecoder();
