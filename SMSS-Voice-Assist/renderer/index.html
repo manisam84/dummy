@@ -79,7 +79,7 @@
       <label>URL<input name="stt.url"></label><label>Model<input name="stt.model"></label>
     </fieldset>
     <fieldset data-kind="llm"><legend>LLM</legend>
-      <div class="epbar"><select class="preset"><option value="">Preset…</option></select><button type="button" class="test">Test connection</button></div><div class="result"></div>
+      <div class="epbar"><select class="preset"><option value="">Preset…</option></select><button type="button" class="test" id="detectBtn">Detect</button><button type="button" class="test">Test connection</button></div><div class="result"></div>
       <label>URL<input name="llm.url"></label><label>Model<input name="llm.model" list="llmModels"></label><datalist id="llmModels"></datalist>
       <label>API key (optional)<input name="llm.apiKey" type="password"></label>
       <label>System prompt<textarea name="llm.system" rows="3"></textarea></label>

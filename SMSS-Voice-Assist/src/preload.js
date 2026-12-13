@@ -13,6 +13,7 @@ contextBridge.exposeInMainWorld('api', {
   deleteSession: (id) => ipcRenderer.invoke('sessions:delete', id),
   getVersion: () => ipcRenderer.invoke('app:version'),
   testEndpoint: (kind, c) => ipcRenderer.invoke('endpoint:test', kind, c),
+  detectLLM: () => ipcRenderer.invoke('endpoint:detect'),
   getPresets: () => ipcRenderer.invoke('config:presets'),
   getConfig: () => ipcRenderer.invoke('config:get'),
   setConfig: (c) => ipcRenderer.invoke('config:set', c),

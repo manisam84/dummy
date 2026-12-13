@@ -1,6 +1,6 @@
 const assert = require('assert');
 const { createServer, tone } = require('./mock-backend');
-const { testEndpoint, pcm16ToWav, transcribe, streamChat, sentences, synthesize } = require('../src/pipeline');
+const { detectLLMServers, testEndpoint, pcm16ToWav, transcribe, streamChat, sentences, synthesize } = require('../src/pipeline');
 const { SessionStore } = require('../src/sessions');
 const fs = require('fs'), os = require('os'), path = require('path');
 
@@ -38,6 +38,12 @@ const fs = require('fs'), os = require('os'), path = require('path');
   assert.match((await T('stt', '/nope')).error, /404/);
   assert.match((await testEndpoint('llm', { url: 'http://127.0.0.1:9/v1/chat/completions', model: 'x' })).error, /Cannot reach the LLM/);
   assert.match((await testEndpoint('llm', { url: 'localhost:11434', model: 'x' })).error, /must start with http/);
+
+  const found = await detectLLMServers([[srv.address().port, 'Mock'], [9, 'Nothing']]);
+  assert.deepStrictEqual(found.map((f) => [f.name, f.models[0]]), [['Mock', 'mock-model']]);
+  assert.strictEqual(found[0].url, `http://localhost:${srv.address().port}/v1/chat/completions`);
+  const t = await T('llm', '/v1/chat/completions', { model: 'other' });
+  assert.match(t.warn, /not found/);
 
   srv.close();
   console.log('all tests passed');

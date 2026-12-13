@@ -140,4 +140,21 @@ async function testEndpoint(kind, cfg) {
   }
 }
 
-module.exports = { testEndpoint, pcm16ToWav, transcribe, streamChat, sentences, synthesize };
+// Probes the usual local ports for an OpenAI-compatible LLM server (GET /v1/models).
+const LLM_CANDIDATES = [
+  [11434, 'Ollama'], [1234, 'LM Studio'], [8080, 'llama.cpp / LocalAI'], [8081, 'llama.cpp'],
+  [8000, 'vLLM'], [5000, 'text-generation-webui'], [1337, 'Jan'],
+];
+async function detectLLMServers(candidates = LLM_CANDIDATES, host = 'localhost') {
+  const probe = async ([port, name]) => {
+    try {
+      const res = await fetch(`http://${host}:${port}/v1/models`, { signal: AbortSignal.timeout(1500) });
+      if (!res.ok) return null;
+      const models = ((await res.json()).data || []).map((m) => m.id).filter(Boolean);
+      return { name, port, url: `http://${host}:${port}/v1/chat/completions`, models };
+    } catch { return null; }
+  };
+  return (await Promise.all(candidates.map(probe))).filter(Boolean);
+}
+
+module.exports = { detectLLMServers, testEndpoint, pcm16ToWav, transcribe, streamChat, sentences, synthesize };

@@ -2,7 +2,7 @@ const { app, BrowserWindow, ipcMain, session: electronSession } = require('elect
 const path = require('path');
 const config = require('./config');
 const { SessionStore } = require('./sessions');
-const { testEndpoint, pcm16ToWav, transcribe, streamChat, sentences, synthesize } = require('./pipeline');
+const { detectLLMServers, testEndpoint, pcm16ToWav, transcribe, streamChat, sentences, synthesize } = require('./pipeline');
 
 let win, store, cfg;
 let current = null;      // active session
@@ -114,6 +114,7 @@ ipcMain.handle('sessions:audio', (_e, id, file) => store.readAudio(id, file));
 ipcMain.handle('sessions:delete', (_e, id) => { if (current?.id === id) { turnAbort?.abort(); current = null; } store.remove(id); });
 ipcMain.handle('app:version', () => app.getVersion());
 ipcMain.handle('endpoint:test', (_e, kind, c) => testEndpoint(kind, c));
+ipcMain.handle('endpoint:detect', () => detectLLMServers());
 ipcMain.handle('config:presets', () => config.PRESETS);
 ipcMain.handle('config:get', () => cfg);
 ipcMain.handle('config:set', (_e, next) => (cfg = config.save(app.getPath('userData'), next)));

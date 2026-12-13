@@ -25,6 +25,10 @@ function createServer() {
         res.setHeader('Content-Type', 'application/json');
         return res.end(JSON.stringify({ text: 'Hello, can you hear me?' }));
       }
+      if (req.url === '/v1/models') {
+        res.setHeader('Content-Type', 'application/json');
+        return res.end(JSON.stringify({ data: [{ id: 'mock-model' }] }));
+      }
       if (req.url === '/v1/chat/completions') {
         res.writeHead(200, { 'Content-Type': 'text/event-stream' });
         const words = 'Yes, I can hear you loud and clear. This is the mock model speaking. How can I help today?'.split(' ');

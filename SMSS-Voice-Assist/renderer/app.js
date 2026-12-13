@@ -301,6 +301,17 @@ document.querySelectorAll('#settingsForm fieldset[data-kind]').forEach((fs) => {
     if (kind === 'llm' && r.models?.length) $('llmModels').replaceChildren(...r.models.map((m) => new Option(m)));
   };
 });
+$('detectBtn').onclick = async (e) => {                              // find a running local LLM server and fill its URL
+  const btn = e.currentTarget, out = document.querySelector('fieldset[data-kind=llm] .result');
+  btn.disabled = true; out.className = 'result'; out.textContent = 'Scanning local ports…';
+  const found = await window.api.detectLLM(); btn.disabled = false;
+  if (!found.length) { out.className = 'result bad'; out.textContent = '✕ No LLM server found on localhost. Start Ollama / LM Studio / llama.cpp, or enter the URL manually.'; return; }
+  const f = found[0], el = $('settingsForm').elements;
+  el['llm.url'].value = f.url;
+  if (f.models.length) { $('llmModels').replaceChildren(...f.models.map((m) => new Option(m))); if (!f.models.includes(el['llm.model'].value)) el['llm.model'].value = f.models[0]; }
+  out.className = 'result ok';
+  out.textContent = `✓ Found ${f.name} on port ${f.port}` + (f.models.length ? ` (${f.models.length} model(s))` : '') + (found.length > 1 ? `. Also running: ${found.slice(1).map((x) => `${x.name} :${x.port}`).join(', ')}` : '');
+};
 $('settingsForm').onsubmit = async (e) => {
   if (e.submitter?.value !== 'save') return;
   const next = readForm();
