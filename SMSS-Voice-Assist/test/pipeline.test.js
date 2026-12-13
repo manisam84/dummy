@@ -53,6 +53,23 @@ const fs = require('fs'), os = require('os'), path = require('path');
   assert.match(text, /ECONNREFUSED/);
   assert.ok(!text.includes('sk-secret123'));
 
+  // request tracing for the Debugging dashboard
+  const recs = [];
+  require('../src/pipeline').setTracer({ start: (info) => { const r = { ...info, body: '', chunks: '', ended: 0 }; recs.push(r);
+    return { response: (st) => { r.status = st; }, chunk: (t) => { r.chunks += t; }, body: (b) => { r.body = b; }, note: () => {}, end: (e) => { r.ended++; r.err = e; } }; } });
+  await transcribe({ url: base + '/v1/audio/transcriptions', model: 'x' }, wav);
+  for await (const _ of streamChat({ url: base + '/v1/chat/completions', model: 'x', apiKey: 'sk-secret999' }, [{ role: 'user', content: 'x'.repeat(1000) }])) { /* drain */ }
+  await synthesize({ url: base + '/v1/audio/speech', model: 'x', voice: 'v', format: 'wav' }, 'hi');
+  assert.deepStrictEqual(recs.map((r) => [r.stage, r.status]), [['stt', 200], ['llm', 200], ['tts', 200]]);
+  assert.match(recs[0].reqBody, /speech\.wav/);
+  assert.match(recs[0].body, /Hello, can you hear me/);
+  assert.match(recs[1].chunks, /data:/);
+  assert.ok(recs[1].reqHeaders.authorization.endsWith('***') && !JSON.stringify(recs[1]).includes('sk-secret999'));
+  assert.ok(!recs[1].reqBody.includes('x'.repeat(500)));             // long strings are shortened in the display
+  assert.match(recs[2].body, /binary audio/);
+  assert.ok(recs.every((r) => r.ended >= 1));
+  require('../src/pipeline').setTracer(null);
+
   srv.close();
   console.log('all tests passed');
 })().catch((e) => { console.error(e); process.exit(1); });

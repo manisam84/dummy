@@ -31,6 +31,7 @@ const setBusy = (b) => { busy = b; render(); };
 const showError = (m) => { $('errText').textContent = m; $('error').hidden = !m; };
 $('errLog').onclick = () => window.api.openLog();
 $('logBtn').onclick = () => window.api.openLog();
+$('logBtn2').onclick = () => window.api.openLog();
 setInterval(() => mode === 'record' && render(), 500);
 
 // ---------- microphone ----------
@@ -255,10 +256,12 @@ async function renderSession(id) {
   $('title').textContent = s.title; $('menuBtn').hidden = false;
   scrollDown(); render();
 }
-function showSession(id) { viewId = id; $('messages').replaceChildren(); document.body.classList.remove('has-msgs'); if (id) renderSession(id); else { $('title').textContent = 'New session'; $('menuBtn').hidden = true; render(); } refreshList(); }
-function focusLive() { if (viewId !== currentId || !currentId) { showSession(currentId); } }
+function showSession(id) {
+  leaveDebug(); viewId = id; $('messages').replaceChildren(); document.body.classList.remove('has-msgs'); if (id) renderSession(id); else { $('title').textContent = 'New session'; $('menuBtn').hidden = true; render(); } refreshList(); }
+function focusLive() { leaveDebug(); if (viewId !== currentId || !currentId) { showSession(currentId); } }
 
 $('newBtn').onclick = async () => {
+  leaveDebug();
   if (mode !== 'off') { mode = 'off'; stopMic(); }
   stopPlayback(); await window.api.newSession(); currentId = null; staged = []; renderChips(); setBusy('idle'); showSession(null);
 };
@@ -368,3 +371,56 @@ $('thinking').onchange = async () => { cfg.llm.thinking = $('thinking').value; c
   $('greetText').textContent = (h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening') + ', what’s on your mind?';
   refreshList(); render();
 })();
+
+// ---------- Debugging dashboard: last 10 requests ----------
+const STAGE = { stt: 'Speech-to-text', llm: 'LLM', 'llm-models': 'LLM (model list)', tts: 'Text-to-speech' };
+const expanded = new Set();
+const fmtMs = (ms) => (ms == null ? '…' : ms >= 1000 ? (ms / 1000).toFixed(2) + ' s' : ms + ' ms');
+const pre = (t) => { const p = document.createElement('pre'); p.textContent = t; return p; };
+const pane = (title, ...nodes) => { const d = document.createElement('div'); d.className = 'pane'; const h = document.createElement('h4'); h.textContent = title; d.append(h, ...nodes); return d; };
+
+function renderTraces(list) {
+  const body = document.querySelector('#dbTable tbody'); body.textContent = '';
+  $('dbEmpty').hidden = list.length > 0;
+  const failed = list.filter((t) => t.error || (t.status && t.status >= 400)).length;
+  const tiles = [['Requests', list.length, ''], ['Failed', failed, failed ? 'bad' : '']];
+  for (const k of ['stt', 'llm', 'tts']) {
+    const ms = list.filter((t) => t.stage === k && t.ms != null && !t.error).map((t) => t.ms);
+    tiles.push([`${STAGE[k]} avg`, ms.length ? fmtMs(Math.round(ms.reduce((a, b) => a + b, 0) / ms.length)) : '–', '']);
+  }
+  $('dbTiles').replaceChildren(...tiles.map(([label, val, cls]) => { const d = document.createElement('div'); d.className = 'tile ' + cls; d.innerHTML = '<b></b><span></span>'; d.firstChild.textContent = val; d.lastChild.textContent = label; return d; }));
+
+  for (const t of list) {
+    const tr = document.createElement('tr'); tr.className = 'r';
+    const cell = (text, cls) => { const td = document.createElement('td'); td.textContent = text; if (cls) td.className = cls; tr.append(td); return td; };
+    cell(t.id); cell(new Date(t.at).toLocaleTimeString()); cell(STAGE[t.stage] || t.stage);
+    cell(`${t.method} ${t.url}`, 'url');
+    const bad = t.error || (t.status && t.status >= 400);
+    cell(t.error ? `✕ ${t.error}` : t.status ? `${t.status} ${t.statusText || ''}` : 'sending…', bad ? 'st-bad' : t.done ? 'st-ok' : 'st-run');
+    cell(fmtMs(t.ms));
+    tr.onclick = () => { expanded.has(t.id) ? expanded.delete(t.id) : expanded.add(t.id); renderTraces(list); };
+    body.append(tr);
+    if (expanded.has(t.id)) {
+      const d = document.createElement('tr'); d.className = 'detail'; const td = document.createElement('td'); td.colSpan = 6;
+      const g = document.createElement('div'); g.className = 'panes';
+      g.append(
+        pane('Request sent', pre(`${t.method} ${t.url}`), pre(JSON.stringify(t.reqHeaders, null, 2)), pre(t.reqBody || '(no body)')),
+        pane('Response received', pre(t.status ? `${t.status} ${t.statusText || ''}  (${fmtMs(t.ms)})` : t.error || 'waiting…'), pre(JSON.stringify(t.resHeaders || {}, null, 2)), pre(t.resBody || '(no body yet)')),
+      );
+      td.append(g); d.append(td); body.append(d);
+    }
+  }
+}
+async function openDebug() {
+  $('plusMenu').hidden = true;
+  document.body.classList.add('debugging'); $('debugView').hidden = false; $('title').textContent = 'Debugging'; $('menuBtn').hidden = true;
+  renderTraces(await window.api.listTraces());
+}
+function leaveDebug() { document.body.classList.remove('debugging'); $('debugView').hidden = true; }
+let lastTraces = [];
+window.api.onTrace((list) => { lastTraces = list; if (document.body.classList.contains('debugging')) renderTraces(list); });
+$('debugBtn').onclick = openDebug;
+$('openDash').onclick = () => { $('settings').close(); openDebug(); };
+$('dbRefresh').onclick = async () => renderTraces(await window.api.listTraces());
+$('dbClear').onclick = async () => { expanded.clear(); await window.api.clearTraces(); renderTraces([]); };
+$('dbLog').onclick = () => window.api.openLog();

@@ -18,6 +18,7 @@
   <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
   <symbol id="i-dots" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></symbol>
   <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 2l1.6 7.2L21 7.5l-5.4 5.1L21 17.7l-7.4-1.7L12 23l-1.6-7L3 17.7l5.4-5.1L3 7.5l7.4 1.7z"/></symbol>
+  <symbol id="i-bug" viewBox="0 0 24 24"><path d="M8 8h8v7a4 4 0 0 1-8 0zM9 5l1.5 3M15 5l-1.5 3M4 12h4M16 12h4M5 18l3-2M19 18l-3-2"/></symbol>
   <symbol id="i-brain" viewBox="0 0 24 24"><path d="M9 4a3 3 0 0 0-3 3 3 3 0 0 0-2 5 3 3 0 0 0 2 5 3 3 0 0 0 6 1V5a2 2 0 0 0-3-1zM15 4a3 3 0 0 1 3 3 3 3 0 0 1 2 5 3 3 0 0 1-2 5 3 3 0 0 1-6 1"/></symbol>
 </svg>
 
@@ -28,7 +29,7 @@
     <input id="searchBox" placeholder="Search sessions" hidden>
   </nav>
   <div id="sessionList"></div>
-  <div class="side-foot"><button class="nav" id="settingsBtn"><span class="avatar">S</span>SMSS <small id="ver"></small><svg class="i gear"><use href="#i-gear"/></svg></button></div>
+  <div class="side-foot"><button class="nav" id="debugBtn"><svg class="i"><use href="#i-bug"/></svg>Debugging</button><button class="nav" id="settingsBtn"><span class="avatar">S</span>SMSS <small id="ver"></small><svg class="i gear"><use href="#i-gear"/></svg></button></div>
 </aside>
 
 <div id="main">
@@ -38,6 +39,14 @@
     <div id="empty"><h1><svg class="i spark"><use href="#i-spark"/></svg><span id="greetText"></span></h1>
       <p>Type a message, press the microphone to dictate, or press <b>Live</b> to talk hands-free. Replies are always spoken back.</p></div>
     <div id="messages"></div>
+  </div>
+
+  <div id="debugView" hidden>
+    <div class="dbhead"><h2>Request dashboard <small>last 10 requests</small></h2><span class="grow"></span>
+      <button id="dbRefresh" class="ghost">Refresh</button><button id="dbClear" class="ghost">Clear</button><button id="dbLog" class="ghost">Open log file</button></div>
+    <div id="dbTiles"></div>
+    <table id="dbTable"><thead><tr><th>#</th><th>Time</th><th>Stage</th><th>Request sent</th><th>Status</th><th>Duration</th></tr></thead><tbody></tbody></table>
+    <p id="dbEmpty">No requests yet. Send a message, or press Test connection in Settings.</p>
   </div>
 
   <div id="dock">
@@ -94,6 +103,13 @@
     <fieldset><legend>Voice detection (Live)</legend>
       <label>Sensitivity threshold (RMS)<input name="vad.threshold" type="number" step="0.001"></label>
       <label>End-of-speech silence (ms)<input name="vad.silenceMs" type="number" step="50"></label>
+    </fieldset>
+    <fieldset><legend>Debugging</legend>
+      <label>Log level<select name="debug.level">
+        <option value="error">Error</option><option value="warn">Warn</option><option value="info">Info (default)</option>
+        <option value="debug">Debug (entire trace: headers and bodies)</option></select></label>
+      <div class="hint">Debug writes every request and response (audio and API keys are never logged) to the log file.</div>
+      <div class="epbar"><button type="button" class="test2" id="openDash">Open request dashboard</button><button type="button" class="test2" id="logBtn2">Open log file</button></div>
     </fieldset>
     <menu><button type="button" id="testAll">Test all</button><button type="button" id="logBtn" class="grow-left">Open log file</button><button value="cancel">Cancel</button><button value="save" id="saveBtn">Save</button></menu>
   </form>

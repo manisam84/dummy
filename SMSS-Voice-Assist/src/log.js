@@ -3,6 +3,9 @@ const fs = require('fs');
 const path = require('path');
 
 let file = null;
+const LEVELS = { ERROR: 0, WARN: 1, INFO: 2, DEBUG: 3 };
+let threshold = LEVELS.INFO;
+const setLevel = (name) => { threshold = LEVELS[String(name).toUpperCase()] ?? LEVELS.INFO; };
 function init(dir) {
   fs.mkdirSync(dir, { recursive: true });
   file = path.join(dir, 'app.log');
@@ -19,12 +22,13 @@ function describe(e) {
 }
 
 function write(level, msg, extra) {
+  if (LEVELS[level] > threshold) return;
   const line = `${new Date().toISOString()} ${level.padEnd(5)} ${redact(msg)}${extra === undefined ? '' : ' ' + (extra instanceof Error ? describe(extra) : redact(JSON.stringify(extra)))}\n`;
   if (file) { try { fs.appendFileSync(file, line); } catch { /* ignore */ } }
   (level === 'ERROR' ? console.error : console.log)(line.trimEnd());
 }
 
 module.exports = {
-  init, describe, path: () => file,
-  info: (m, x) => write('INFO', m, x), warn: (m, x) => write('WARN', m, x), error: (m, x) => write('ERROR', m, x),
+  init, setLevel, describe, path: () => file,
+  debug: (m, x) => write('DEBUG', m, x), info: (m, x) => write('INFO', m, x), warn: (m, x) => write('WARN', m, x), error: (m, x) => write('ERROR', m, x),
 };

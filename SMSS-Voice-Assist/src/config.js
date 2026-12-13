@@ -15,6 +15,7 @@ const DEFAULTS = {
       'You are a voice assistant. Your replies are spoken aloud, so answer in short, natural sentences. No markdown, lists, or emoji.',
   },
   tts: { url: 'http://localhost:8880/v1/audio/speech', model: 'kokoro', voice: 'af_heart', format: 'wav' },
+  debug: { level: 'info' },   // error | warn | info | debug (debug logs the entire request/response trace)
   vad: { threshold: 0.015, silenceMs: 900 },
 };
 

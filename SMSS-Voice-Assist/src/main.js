@@ -3,9 +3,38 @@ const log = require('./log');
 const path = require('path');
 const config = require('./config');
 const { SessionStore } = require('./sessions');
-const { detectLLMServers, testEndpoint, pcm16ToWav, transcribe, streamChat, sentences, synthesize } = require('./pipeline');
+const pipeline = require('./pipeline');
+const { detectLLMServers, testEndpoint, pcm16ToWav, transcribe, streamChat, sentences, synthesize } = pipeline;
 
 let win, store, cfg;
+
+// ---- request trace: last 10 HTTP requests (shown in the Debugging dashboard) ----
+const traces = [];
+let traceSeq = 0, traceTimer = null;
+const pushTraces = () => { traceTimer ||= setTimeout(() => { traceTimer = null; send('trace', traces); }, 100); };
+pipeline.setTracer({
+  start(info) {
+    const rec = { id: ++traceSeq, at: Date.now(), status: null, statusText: '', resHeaders: {}, resBody: '', ms: null, error: null, done: false, ...info };
+    traces.unshift(rec); traces.length = Math.min(traces.length, 10);
+    log.info(`#${rec.id} -> ${rec.method} ${rec.url} [${rec.stage}]`);
+    log.debug(`#${rec.id} request headers: ${JSON.stringify(rec.reqHeaders)}\n#${rec.id} request body:\n${rec.reqBody}`);
+    pushTraces();
+    return {
+      response(status, statusText, headers) { rec.status = status; rec.statusText = statusText; rec.resHeaders = headers; log.debug(`#${rec.id} <- ${status} ${statusText} headers: ${JSON.stringify(headers)}`); pushTraces(); },
+      chunk(t) { if (rec.resBody.length < 20000) rec.resBody += t; pushTraces(); },
+      body(t) { rec.resBody = t.length > 20000 ? t.slice(0, 20000) + '\n…[truncated]' : t; },
+      note(t) { rec.resBody += (rec.resBody ? '\n\n' : '') + t; },
+      end(err) {
+        if (rec.done) return;
+        rec.done = true; rec.ms = Date.now() - rec.at;
+        if (err) rec.error = err.name === 'AbortError' ? 'aborted (interrupted)' : String(err.cause?.code || err.message || err);
+        (rec.error ? log.warn : log.info)(`#${rec.id} <- ${rec.status ?? 'no response'} in ${rec.ms} ms${rec.error ? ' ERROR ' + rec.error : ''}`);
+        log.debug(`#${rec.id} response body:\n${rec.resBody}`);
+        pushTraces();
+      },
+    };
+  },
+});
 let current = null;      // active session
 let chunks = [];         // live PCM chunks of the utterance being spoken
 let turnAbort = null;    // cancels the in-flight turn (barge-in / stop)
@@ -82,16 +111,27 @@ async function runTurn(pcm, opts) {
     const messages = [...historyMessages(sess), { role: 'user', content: buildUserContent(userText, atts) }];
     let n = 0;
     const llm = { ...cfg.llm, thinking: turn.thinking };
-    log.info(`turn ${id}: LLM -> ${llm.url} model=${llm.model} thinking=${llm.thinking} attachments=${atts.length}`);
-    for await (const sentence of sentences(streamChat(llm, messages, ac.signal))) {
-      turn.assistant.text += (turn.assistant.text ? ' ' : '') + sentence;
+    log.info(`turn ${id}: LLM -> ${llm.url} model=${llm.model} thinking=${llm.thinking} attachments=${atts.length} mode=${typed ? 'text (no TTS)' : 'voice'}`);
+    if (typed) {
+      // Text in -> text out: stream tokens straight to the screen; speech-to-text and text-to-speech are not called.
+      let last = 0;
+      for await (const tok of streamChat(llm, messages, ac.signal)) {
+        turn.assistant.text += tok;
+        if (Date.now() - last > 60) { last = Date.now(); send('transcript', { role: 'assistant', text: turn.assistant.text }); }
+      }
+      turn.assistant.text = turn.assistant.text.trim();
       send('transcript', { role: 'assistant', text: turn.assistant.text });
-      const t1 = Date.now();
-      const audio = await synthesize(cfg.tts, sentence, ac.signal);
-      log.info(`turn ${id}: TTS chunk ${n + 1} ok in ${Date.now() - t1} ms (${audio.data.length} bytes, ${audio.mime})`);
-      const name = store.addFile(sess, `turn${id}-reply${++n}.${audio.ext}`, audio.data);
-      turn.assistant.audio.push({ file: name, text: sentence });
-      send('audio', { data: audio.data, mime: audio.mime });   // play while the LLM is still generating
+    } else {
+      for await (const sentence of sentences(streamChat(llm, messages, ac.signal))) {
+        turn.assistant.text += (turn.assistant.text ? ' ' : '') + sentence;
+        send('transcript', { role: 'assistant', text: turn.assistant.text });
+        const t1 = Date.now();
+        const audio = await synthesize(cfg.tts, sentence, ac.signal);
+        log.info(`turn ${id}: TTS chunk ${n + 1} ok in ${Date.now() - t1} ms (${audio.data.length} bytes, ${audio.mime})`);
+        const name = store.addFile(sess, `turn${id}-reply${++n}.${audio.ext}`, audio.data);
+        turn.assistant.audio.push({ file: name, text: sentence });
+        send('audio', { data: audio.data, mime: audio.mime });   // play while the LLM is still generating
+      }
     }
     log.info(`turn ${id}: done, ${turn.assistant.audio.length} audio chunk(s)`);
     send('reply-done');
@@ -130,6 +170,7 @@ ipcMain.handle('voice:transcribe', async () => {
 });
 // Text box send (also used for edited dictation).
 ipcMain.on('turn:text', async (_e, opts) => {
+  log.debug(`turn:text received (${String(opts.text).length} chars, ${(opts.attachments || []).length} attachments, busy=${turnBusy})`);
   if (turnBusy) {                                      // typing while the assistant talks: interrupt it first
     turnAbort?.abort();
     for (let i = 0; i < 40 && turnBusy; i++) await new Promise((r) => setTimeout(r, 50));
@@ -152,6 +193,8 @@ ipcMain.handle('sessions:list', () => store.list());
 ipcMain.handle('sessions:get', (_e, id) => store.get(path.basename(id)));
 ipcMain.handle('sessions:audio', (_e, id, file) => store.readAudio(id, file));
 ipcMain.handle('sessions:delete', (_e, id) => { if (current?.id === id) { turnAbort?.abort(); current = null; } store.remove(id); });
+ipcMain.handle('trace:list', () => traces);
+ipcMain.handle('trace:clear', () => { traces.length = 0; send('trace', traces); });
 ipcMain.handle('log:open', () => { shell.showItemInFolder(log.path()); return log.path(); });
 ipcMain.handle('app:version', () => app.getVersion());
 ipcMain.handle('endpoint:test', async (_e, kind, c) => {
@@ -164,12 +207,14 @@ ipcMain.handle('config:presets', () => config.PRESETS);
 ipcMain.handle('config:get', () => cfg);
 ipcMain.handle('config:set', (_e, next) => {
   cfg = config.save(app.getPath('userData'), next);
+  log.setLevel(cfg.debug.level);
   log.info(`settings saved: stt=${cfg.stt.url} llm=${cfg.llm.url} (${cfg.llm.model}) tts=${cfg.tts.url}`);
   return cfg;
 });
 
 app.whenReady().then(() => {
   log.init(path.join(app.getPath('userData'), 'logs'));
+  log.setLevel(config.load(app.getPath('userData')).debug.level);
   log.info(`SMSS-Voice-Assist ${app.getVersion()} starting (electron ${process.versions.electron}, ${process.platform} ${process.arch})`);
   store = new SessionStore(path.join(app.getPath('userData'), 'sessions'));
   cfg = config.load(app.getPath('userData'));

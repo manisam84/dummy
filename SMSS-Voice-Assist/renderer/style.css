@@ -114,3 +114,28 @@ dialog menu button { border:1px solid var(--line); border-radius:9px; padding:7p
 .testrow .result { flex:1; padding-top:5px; }
 dialog menu #testAll { border:1px solid var(--line); }
 dialog menu { position:sticky; bottom:-1px; background:var(--card); padding-top:10px; }
+
+body.debugging #thread, body.debugging #dock { display:none; }
+#debugView { flex:1; overflow:auto; padding:22px 28px; }
+body.debugging #debugView { display:block; }
+.dbhead { display:flex; align-items:center; gap:8px; margin-bottom:14px; }
+.dbhead h2 { margin:0; font:400 24px var(--serif); } .dbhead small { font:13px system-ui; color:var(--dim); margin-left:8px; }
+.ghost, .test2 { border:1px solid var(--line); border-radius:9px; padding:6px 12px; }
+.ghost:hover, .test2:hover { background:var(--hover); }
+.hint { color:var(--dim); font-size:12px; }
+#dbTiles { display:flex; gap:10px; flex-wrap:wrap; margin-bottom:16px; }
+.tile { border:1px solid var(--line); border-radius:12px; padding:10px 16px; min-width:120px; background:var(--card); }
+.tile b { display:block; font-size:22px; font-weight:600; } .tile span { color:var(--dim); font-size:12px; }
+.tile.bad b { color:#c0432c; }
+#dbTable { width:100%; border-collapse:collapse; font-size:13px; }
+#dbTable th { text-align:left; color:var(--dim); font-weight:500; padding:6px 10px; border-bottom:1px solid var(--line); }
+#dbTable td { padding:8px 10px; border-bottom:1px solid var(--line); vertical-align:top; }
+#dbTable tr.r { cursor:pointer; } #dbTable tr.r:hover { background:var(--hover); }
+.url { font-family:ui-monospace,Consolas,monospace; font-size:12px; word-break:break-all; }
+.st-ok { color:#2f7d4f; font-weight:600; } .st-bad { color:#c0432c; font-weight:600; } .st-run { color:var(--dim); }
+tr.detail td { background:var(--side); }
+.panes { display:grid; grid-template-columns:1fr 1fr; gap:14px; }
+.pane h4 { margin:0 0 4px; font-size:12px; color:var(--dim); text-transform:uppercase; letter-spacing:.04em; }
+.pane pre { margin:0 0 10px; padding:8px 10px; background:var(--bg); border:1px solid var(--line); border-radius:8px; max-height:260px; overflow:auto; white-space:pre-wrap; word-break:break-word; font:12px/1.45 ui-monospace,Consolas,monospace; }
+#dbEmpty { color:var(--dim); } #dbEmpty[hidden] { display:none; }
+[hidden] { display:none !important; }

@@ -18,18 +18,46 @@ function pcm16ToWav(pcm, sampleRate = 16000) {
   return Buffer.concat([header, pcm]);
 }
 
-// fetch with a friendly error when the server isn't reachable.
-async function call(what, url, init) {
-  try { return await fetch(url, init); } catch (e) {
+// ---- request tracing (feeds the Debugging dashboard and debug log) ----
+let tracer = null;
+const setTracer = (t) => { tracer = t; };
+const CAP = 20000;
+const cap = (t) => (t.length > CAP ? t.slice(0, CAP) + `\n…[truncated, ${t.length - CAP} more chars]` : t);
+
+// JSON for display: long strings (base64 images etc.) are shortened, keys are never shown.
+function showJson(obj) {
+  return JSON.stringify(obj, (_k, v) => (typeof v === 'string' && v.length > 400 ? `${v.slice(0, 80)}…[+${v.length - 80} chars]` : v), 2);
+}
+function showHeaders(h) {
+  const out = {};
+  for (const [k, v] of Object.entries(h || {})) out[k.toLowerCase()] = /^(authorization|x-api-key)$/i.test(k) ? String(v).replace(/(\S+\s+)?.+/, '$1***') : String(v);
+  return out;
+}
+
+const LABEL = { stt: 'speech-to-text', llm: 'the LLM', 'llm-models': 'the LLM', tts: 'text-to-speech' };
+
+// fetch with tracing and a friendly error when the server isn't reachable.
+// The trace record is attached to the response as res.rec.
+async function call(stage, url, init, reqBody = '') {
+  const rec = tracer?.start({ stage, method: init.method || 'GET', url, reqHeaders: showHeaders(init.headers), reqBody: cap(reqBody) });
+  try {
+    const res = await fetch(url, init);
+    rec?.response(res.status, res.statusText, Object.fromEntries(res.headers.entries()));
+    res.rec = rec;
+    return res;
+  } catch (e) {
+    rec?.end(e);
     if (init.signal?.aborted) throw e;
-    throw new Error(`Cannot reach ${what} at ${url} (${e.cause?.code || e.message}). Is the server running? Check Settings.`);
+    throw new Error(`Cannot reach ${LABEL[stage]} at ${url} (${e.cause?.code || e.message}). Is the server running? Check Settings.`);
   }
 }
 
 async function assertOk(res, what) {
   if (res.ok) return;
   const body = await res.text().catch(() => '');
-  throw new Error(`${what} failed (${res.status}): ${body.slice(0, 200)}`);
+  const err = new Error(`${what} failed (${res.status}): ${body.slice(0, 200)}`);
+  res.rec?.body(body); res.rec?.end(err);
+  throw err;
 }
 
 async function transcribe(cfg, wav, signal) {
@@ -38,42 +66,50 @@ async function transcribe(cfg, wav, signal) {
   form.append('model', cfg.model);
   if (cfg.language) form.append('language', cfg.language);
   form.append('response_format', 'json');
-  const res = await call('speech-to-text', cfg.url, { method: 'POST', body: form, signal });
+  const summary = `multipart/form-data\n  file: speech.wav (audio/wav, ${wav.length} bytes)\n  model: ${cfg.model}\n  language: ${cfg.language || '(auto)'}\n  response_format: json`;
+  const res = await call('stt', cfg.url, { method: 'POST', body: form, signal }, summary);
   await assertOk(res, 'Speech-to-text');
-  const json = await res.json();
-  return (json.text || '').trim();
+  const raw = await res.text();
+  res.rec?.body(raw); res.rec?.end();
+  return (JSON.parse(raw).text || '').trim();
 }
 
 // Yields text deltas from an OpenAI-style SSE stream.
 async function* streamChat(cfg, messages, signal) {
   const headers = { 'Content-Type': 'application/json' };
   if (cfg.apiKey) headers.Authorization = `Bearer ${cfg.apiKey}`;
-  const res = await call('the LLM', cfg.url, {
-    method: 'POST',
-    headers,
-    signal,
-    body: JSON.stringify({
-      model: cfg.model, messages, stream: true,
-      ...(cfg.thinking && cfg.thinking !== 'off' ? { reasoning_effort: cfg.thinking } : {}),
-    }),
-  });
+  const body = {
+    model: cfg.model, messages, stream: true,
+    ...(cfg.thinking && cfg.thinking !== 'off' ? { reasoning_effort: cfg.thinking } : {}),
+  };
+  const res = await call('llm', cfg.url, { method: 'POST', headers, signal, body: JSON.stringify(body) }, showJson(body));
   await assertOk(res, 'LLM');
   const decoder = new TextDecoder();
-  let buf = '';
-  for await (const chunk of res.body) {
-    buf += decoder.decode(chunk, { stream: true });
-    let nl;
-    while ((nl = buf.indexOf('\n')) >= 0) {
-      const line = buf.slice(0, nl).trim();
-      buf = buf.slice(nl + 1);
-      if (!line.startsWith('data:')) continue;
-      const data = line.slice(5).trim();
-      if (data === '[DONE]') return;
-      try {
-        const delta = JSON.parse(data).choices?.[0]?.delta?.content;
-        if (delta) yield delta;
-      } catch { /* partial/keepalive line */ }
+  let buf = '', text = '';
+  try {
+    for await (const chunk of res.body) {
+      const piece = decoder.decode(chunk, { stream: true });
+      res.rec?.chunk(piece);
+      buf += piece;
+      let nl;
+      while ((nl = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, nl).trim();
+        buf = buf.slice(nl + 1);
+        if (!line.startsWith('data:')) continue;
+        const data = line.slice(5).trim();
+        if (data === '[DONE]') { res.rec?.note(`assembled reply: ${text}`); res.rec?.end(); return; }
+        try {
+          const delta = JSON.parse(data).choices?.[0]?.delta?.content;
+          if (delta) { text += delta; yield delta; }
+        } catch { /* partial/keepalive line */ }
+      }
     }
+    res.rec?.note(`assembled reply: ${text}`); res.rec?.end();
+  } catch (e) {
+    res.rec?.end(e);     // aborted (interrupt) or connection dropped mid-stream
+    throw e;
+  } finally {
+    res.rec?.end();      // consumer stopped early (e.g. barge-in)
   }
 }
 
@@ -100,15 +136,13 @@ async function* sentences(tokens, MIN = 12) {
 }
 
 async function synthesize(cfg, text, signal) {
-  const res = await call('text-to-speech', cfg.url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    signal,
-    body: JSON.stringify({ model: cfg.model, voice: cfg.voice, input: text, response_format: cfg.format }),
-  });
+  const body = { model: cfg.model, voice: cfg.voice, input: text, response_format: cfg.format };
+  const res = await call('tts', cfg.url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, signal, body: JSON.stringify(body) }, showJson(body));
   await assertOk(res, 'Text-to-speech');
   const mime = res.headers.get('content-type') || `audio/${cfg.format}`;
-  return { data: Buffer.from(await res.arrayBuffer()), mime, ext: cfg.format };
+  const data = Buffer.from(await res.arrayBuffer());
+  res.rec?.body(`[binary audio: ${mime}, ${data.length} bytes]`); res.rec?.end();
+  return { data, mime, ext: cfg.format };
 }
 
 // "Test connection" for Settings. Uses the unsaved form values.
@@ -127,8 +161,9 @@ async function testEndpoint(kind, cfg) {
     }
     let models = [];
     try {
-      const res = await call('the LLM', new URL('/v1/models', cfg.url).href, { signal, headers: cfg.apiKey ? { Authorization: `Bearer ${cfg.apiKey}` } : {} });
-      if (res.ok) models = ((await res.json()).data || []).map((m) => m.id).filter(Boolean);
+      const res = await call('llm-models', new URL('/v1/models', cfg.url).href, { signal, headers: cfg.apiKey ? { Authorization: `Bearer ${cfg.apiKey}` } : {} });
+      const raw = await res.text(); res.rec?.body(raw); res.rec?.end(res.ok ? undefined : new Error(`HTTP ${res.status}`));
+      if (res.ok) models = (JSON.parse(raw).data || []).map((m) => m.id).filter(Boolean);
     } catch (e) { if (/Cannot reach/.test(e.message)) throw e; }
     if (!models.length) {                                                      // no model list: try a real 1-token call
       for await (const _ of streamChat(cfg, [{ role: 'user', content: 'hi' }], signal)) break;
@@ -157,4 +192,4 @@ async function detectLLMServers(candidates = LLM_CANDIDATES, host = 'localhost')
   return (await Promise.all(candidates.map(probe))).filter(Boolean);
 }
 
-module.exports = { detectLLMServers, testEndpoint, pcm16ToWav, transcribe, streamChat, sentences, synthesize };
+module.exports = { setTracer, detectLLMServers, testEndpoint, pcm16ToWav, transcribe, streamChat, sentences, synthesize };

@@ -16,7 +16,7 @@ npm start
 ```
 The window follows the Claude desktop layout. In the composer:
 - **Live** (waveform): hands-free streaming conversation. Speak naturally; talking over the assistant interrupts it.
-- **Text box**: type a message and press Enter (Shift+Enter for a new line). The reply is still spoken.
+- **Text box**: type a message and press Enter (Shift+Enter for a new line). The reply appears as text on screen: a text message never calls speech-to-text or text-to-speech, only the LLM.
 - **Microphone**: dictate. Press it to start and again to stop; the transcribed voice then appears in the text box so you can edit it and send. (Pressing send while recording sends the recording as-is.) The original audio is still saved with the turn.
 - **+**: attach files or photos (images and text files go to the model; an audio file is sent as your spoken request). Ctrl+U also works.
 - **Thinking** (footer): Off / Low / Medium / High, sent to the LLM as `reasoning_effort`.
@@ -50,5 +50,7 @@ If your model is a true speech-to-speech model with its own protocol, replace `s
 - The build is unsigned, so Windows SmartScreen shows "Windows protected your PC": choose More info -> Run anyway.
 
 **Versioning:** builds are numbered `<major>.<minor>.<build>` (major/minor in `package.json`). The build number is kept in `build-number.txt`; every `npm run dist` / `dist:portable` increases it by one, so each build gets a new version. Commit the file after building. CI builds use the committed value. The version appears in the file name and next to the app name in the sidebar.
+
+**Debugging** (sidebar, and Settings → Debugging): choose a log level (Error / Warn / Info / Debug). Debug records every request and response, headers and bodies, in the log file (audio is summarized and API keys are masked). The **Request dashboard** lists the last 10 HTTP requests with stage, status and duration; click a row to see the request sent and the response received.
 
 **Logs:** `<userData>/logs/app.log` (Settings → Open log file, or View log on an error). It records each stage with timings and the underlying network error (e.g. ECONNREFUSED). Audio and API keys are never logged.
