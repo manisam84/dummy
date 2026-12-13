@@ -1,15 +1,16 @@
 # Reported bugs
 
-Each bug has a regression test in `test/bugs.test.js` (run `npm test`). The test IDs below match the output
+Tracked in the Linear project [SMSS Voice Assist](https://linear.app/smss/project/smss-voice-assist-39071af498c1), linked to PR #3
+("Add SMSS-Voice-Assist desktop voice app for local models"). Each bug has a regression test in `test/bugs.test.js` (run `npm test`). The test IDs below match the output
 (`PASS BUG-002 ...`). When you report a new bug, add a section here and a `bug('BUG-00N', ...)` test.
 
-| ID | Bug | Status | Test |
-|---|---|---|---|
-| BUG-001 | "fetch failed" with no detail when a server is unreachable | Fixed | `BUG-001` |
-| BUG-002 | Text input called speech-to-text / text-to-speech | Fixed | `BUG-002` |
-| BUG-003 | Thinking = Off was never sent to the model | Fixed | `BUG-003` |
-| BUG-004 | LLM request took 24 s | Mitigated, cause unconfirmed | `BUG-004` |
-| BUG-005 | Session "…" menu visible with no session | Fixed | `BUG-005` |
+| ID | Linear | Bug | Status | Test |
+|---|---|---|---|---|
+| BUG-001 | [SMS-5](https://linear.app/smss/issue/SMS-5) | "fetch failed" with no detail when a server is unreachable | Fixed | `BUG-001` |
+| BUG-002 | [SMS-9](https://linear.app/smss/issue/SMS-9) | Text input called speech-to-text / text-to-speech | Fixed | `BUG-002` |
+| BUG-003 | [SMS-6](https://linear.app/smss/issue/SMS-6) | Thinking = Off was never sent to the model | Fixed | `BUG-003` |
+| BUG-004 | [SMS-7](https://linear.app/smss/issue/SMS-7) | LLM request took 24 s | Mitigated, cause unconfirmed | `BUG-004` |
+| BUG-005 | [SMS-8](https://linear.app/smss/issue/SMS-8) | Session "…" menu visible with no session | Fixed | `BUG-005` |
 
 ## BUG-001: "fetch failed" with no detail
 - **Reported:** the screen showed only `fetch failed`.
