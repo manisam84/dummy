@@ -18,6 +18,24 @@ const DEFAULTS = {
   vad: { threshold: 0.015, silenceMs: 900 },
 };
 
+// One-click starting points for common local servers (shown in Settings).
+const PRESETS = {
+  stt: {
+    'whisper.cpp server': { url: 'http://localhost:8080/v1/audio/transcriptions', model: 'whisper-1' },
+    'Speaches / faster-whisper': { url: 'http://localhost:8000/v1/audio/transcriptions', model: 'Systran/faster-whisper-small' },
+  },
+  llm: {
+    Ollama: { url: 'http://localhost:11434/v1/chat/completions', model: 'llama3.2' },
+    'LM Studio': { url: 'http://localhost:1234/v1/chat/completions', model: 'local-model' },
+    'llama.cpp server': { url: 'http://localhost:8081/v1/chat/completions', model: 'local-model' },
+    vLLM: { url: 'http://localhost:8000/v1/chat/completions', model: 'meta-llama/Llama-3.2-3B-Instruct' },
+  },
+  tts: {
+    'Kokoro-FastAPI': { url: 'http://localhost:8880/v1/audio/speech', model: 'kokoro', voice: 'af_heart' },
+    'openedai-speech': { url: 'http://localhost:8000/v1/audio/speech', model: 'tts-1', voice: 'alloy' },
+  },
+};
+
 function merge(a, b) {
   const out = { ...a };
   for (const k of Object.keys(b || {})) {
@@ -41,4 +59,4 @@ function save(dir, cfg) {
   return merged;
 }
 
-module.exports = { DEFAULTS, load, save };
+module.exports = { PRESETS, DEFAULTS, load, save };

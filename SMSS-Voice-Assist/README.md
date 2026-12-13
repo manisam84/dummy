@@ -33,6 +33,10 @@ All three use OpenAI-compatible HTTP APIs, so you can mix and match local server
 | LLM `POST /v1/chat/completions` (SSE) | `localhost:11434` | Ollama, LM Studio, llama.cpp |
 | TTS `POST /v1/audio/speech` | `localhost:8880` | Kokoro-FastAPI, Piper/openedai-speech |
 
+In Settings each endpoint has a **Preset** menu (Ollama, LM Studio, llama.cpp, vLLM, whisper.cpp, Speaches, Kokoro, openedai-speech) that fills the URL and model,
+and a **Test connection** button that checks the unsaved values: the LLM test lists the server's models (they autocomplete in the Model field) and warns if your model isn't installed;
+the STT and TTS tests send a real request. Saved changes apply immediately, no restart. If a server is down during a conversation, the error names the URL that failed.
+
 If your model is a true speech-to-speech model with its own protocol, replace `src/pipeline.js` (three small functions).
 
 ## Session storage

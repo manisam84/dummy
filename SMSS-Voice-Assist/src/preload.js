@@ -12,6 +12,8 @@ contextBridge.exposeInMainWorld('api', {
   getAudio: (id, file) => ipcRenderer.invoke('sessions:audio', id, file),
   deleteSession: (id) => ipcRenderer.invoke('sessions:delete', id),
   getVersion: () => ipcRenderer.invoke('app:version'),
+  testEndpoint: (kind, c) => ipcRenderer.invoke('endpoint:test', kind, c),
+  getPresets: () => ipcRenderer.invoke('config:presets'),
   getConfig: () => ipcRenderer.invoke('config:get'),
   setConfig: (c) => ipcRenderer.invoke('config:set', c),
   onState: on('state'), onSession: on('session'), onTranscript: on('transcript'), onAudio: on('audio'),

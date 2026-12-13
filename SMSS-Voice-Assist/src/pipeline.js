@@ -18,6 +18,14 @@ function pcm16ToWav(pcm, sampleRate = 16000) {
   return Buffer.concat([header, pcm]);
 }
 
+// fetch with a friendly error when the server isn't reachable.
+async function call(what, url, init) {
+  try { return await fetch(url, init); } catch (e) {
+    if (init.signal?.aborted) throw e;
+    throw new Error(`Cannot reach ${what} at ${url} (${e.cause?.code || e.message}). Is the server running? Check Settings.`);
+  }
+}
+
 async function assertOk(res, what) {
   if (res.ok) return;
   const body = await res.text().catch(() => '');
@@ -30,7 +38,7 @@ async function transcribe(cfg, wav, signal) {
   form.append('model', cfg.model);
   if (cfg.language) form.append('language', cfg.language);
   form.append('response_format', 'json');
-  const res = await fetch(cfg.url, { method: 'POST', body: form, signal });
+  const res = await call('speech-to-text', cfg.url, { method: 'POST', body: form, signal });
   await assertOk(res, 'Speech-to-text');
   const json = await res.json();
   return (json.text || '').trim();
@@ -40,7 +48,7 @@ async function transcribe(cfg, wav, signal) {
 async function* streamChat(cfg, messages, signal) {
   const headers = { 'Content-Type': 'application/json' };
   if (cfg.apiKey) headers.Authorization = `Bearer ${cfg.apiKey}`;
-  const res = await fetch(cfg.url, {
+  const res = await call('the LLM', cfg.url, {
     method: 'POST',
     headers,
     signal,
@@ -92,7 +100,7 @@ async function* sentences(tokens, MIN = 12) {
 }
 
 async function synthesize(cfg, text, signal) {
-  const res = await fetch(cfg.url, {
+  const res = await call('text-to-speech', cfg.url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     signal,
@@ -103,4 +111,33 @@ async function synthesize(cfg, text, signal) {
   return { data: Buffer.from(await res.arrayBuffer()), mime, ext: cfg.format };
 }
 
-module.exports = { pcm16ToWav, transcribe, streamChat, sentences, synthesize };
+// "Test connection" for Settings. Uses the unsaved form values.
+async function testEndpoint(kind, cfg) {
+  const t = Date.now(), signal = AbortSignal.timeout(15000);
+  const done = (r) => ({ ok: true, ms: Date.now() - t, ...r });
+  try {
+    if (!/^https?:\/\//.test(cfg.url || '')) throw new Error('URL must start with http:// or https://');
+    if (kind === 'stt') {
+      await transcribe(cfg, pcm16ToWav(Buffer.alloc(16000 * 2)), signal);   // 1 s of silence
+      return done({ detail: 'Transcription endpoint responded' });
+    }
+    if (kind === 'tts') {
+      const a = await synthesize(cfg, 'Testing.', signal);
+      return done({ detail: `Synthesized ${Math.round(a.data.length / 1024)} KB of ${a.mime}` });
+    }
+    let models = [];
+    try {
+      const res = await call('the LLM', new URL('/v1/models', cfg.url).href, { signal, headers: cfg.apiKey ? { Authorization: `Bearer ${cfg.apiKey}` } : {} });
+      if (res.ok) models = ((await res.json()).data || []).map((m) => m.id).filter(Boolean);
+    } catch (e) { if (/Cannot reach/.test(e.message)) throw e; }
+    if (!models.length) {                                                      // no model list: try a real 1-token call
+      for await (const _ of streamChat(cfg, [{ role: 'user', content: 'hi' }], signal)) break;
+    }
+    const warn = models.length && !models.includes(cfg.model) ? `Model "${cfg.model}" not found on the server.` : '';
+    return done({ models, warn, detail: models.length ? `${models.length} model(s) available` : 'LLM responded' });
+  } catch (e) {
+    return { ok: false, error: e.name === 'TimeoutError' ? 'Timed out after 15 s' : e.message };
+  }
+}
+
+module.exports = { testEndpoint, pcm16ToWav, transcribe, streamChat, sentences, synthesize };

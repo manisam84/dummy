@@ -1,6 +1,6 @@
 const assert = require('assert');
 const { createServer, tone } = require('./mock-backend');
-const { pcm16ToWav, transcribe, streamChat, sentences, synthesize } = require('../src/pipeline');
+const { testEndpoint, pcm16ToWav, transcribe, streamChat, sentences, synthesize } = require('../src/pipeline');
 const { SessionStore } = require('../src/sessions');
 const fs = require('fs'), os = require('os'), path = require('path');
 
@@ -30,6 +30,14 @@ const fs = require('fs'), os = require('os'), path = require('path');
   assert.strictEqual(store.list()[0].turns, 1);
   assert.throws(() => store.readAudio(s.id, '../session.json'), /bad file name/);
   assert.ok(store.readAudio(s.id, 'turn1-user.wav').equals(wav));
+
+  const T = (kind, path, extra = {}) => testEndpoint(kind, { url: base + path, model: 'x', voice: 'v', format: 'wav', ...extra });
+  assert.ok((await T('stt', '/v1/audio/transcriptions')).ok);
+  assert.ok((await T('tts', '/v1/audio/speech')).ok);
+  assert.ok((await T('llm', '/v1/chat/completions')).ok);               // mock has no /v1/models -> falls back to a 1-token call
+  assert.match((await T('stt', '/nope')).error, /404/);
+  assert.match((await testEndpoint('llm', { url: 'http://127.0.0.1:9/v1/chat/completions', model: 'x' })).error, /Cannot reach the LLM/);
+  assert.match((await testEndpoint('llm', { url: 'localhost:11434', model: 'x' })).error, /must start with http/);
 
   srv.close();
   console.log('all tests passed');

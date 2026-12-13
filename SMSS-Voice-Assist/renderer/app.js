@@ -263,17 +263,51 @@ $('delBtn').onclick = async () => {
 
 // ---------- settings ----------
 const get = (o, p) => p.split('.').reduce((a, k) => a?.[k], o);
-function openSettings() { for (const el of $('settingsForm').elements) if (el.name) el.value = get(cfg, el.name) ?? ''; $('settings').showModal(); }
-$('settingsBtn').onclick = openSettings;
-$('settingsForm').onsubmit = async (e) => {
-  if (e.submitter?.value !== 'save') return;
+const readForm = () => {
   const next = structuredClone(cfg);
   for (const el of $('settingsForm').elements) {
     if (!el.name) continue;
     const keys = el.name.split('.'); let o = next; keys.slice(0, -1).forEach((k) => (o = o[k]));
-    o[keys.at(-1)] = el.type === 'number' ? Number(el.value) : el.value;
+    o[keys.at(-1)] = el.type === 'number' ? Number(el.value) : el.value.trim();
   }
-  cfg = await window.api.setConfig(next); $('modelName').textContent = cfg.llm.model;
+  return next;
+};
+let presets = {};
+async function openSettings() {
+  presets = await window.api.getPresets();
+  for (const el of $('settingsForm').elements) if (el.name) el.value = get(cfg, el.name) ?? '';
+  document.querySelectorAll('#settingsForm fieldset[data-kind]').forEach((fs) => {
+    const kind = fs.dataset.kind, sel = fs.querySelector('.preset');
+    sel.replaceChildren(new Option('Preset…', ''), ...Object.keys(presets[kind]).map((n) => new Option(n, n)));
+    fs.querySelector('.result').textContent = '';
+  });
+  $('settings').showModal();
+}
+$('settingsBtn').onclick = openSettings;
+document.querySelectorAll('#settingsForm fieldset[data-kind]').forEach((fs) => {
+  const kind = fs.dataset.kind, out = fs.querySelector('.result');
+  fs.querySelector('.preset').onchange = (e) => {                      // fill URL / model / voice from the preset
+    const p = presets[kind][e.target.value]; if (!p) return;
+    for (const [k, v] of Object.entries(p)) { const el = $('settingsForm').elements[`${kind}.${k}`]; if (el) el.value = v; }
+    out.className = 'result'; out.textContent = '';
+  };
+  fs.querySelector('.test').onclick = async (e) => {
+    const btn = e.currentTarget; btn.disabled = true; out.className = 'result'; out.textContent = 'Testing…';
+    const r = await window.api.testEndpoint(kind, readForm()[kind]);
+    btn.disabled = false;
+    out.className = 'result ' + (r.ok ? 'ok' : 'bad');
+    out.textContent = r.ok ? `✓ ${r.detail} (${r.ms} ms)` : `✕ ${r.error}`;
+    if (r.ok && r.warn) { const w = document.createElement('span'); w.className = 'warn'; w.textContent = r.warn; out.append(w); }
+    if (kind === 'llm' && r.models?.length) $('llmModels').replaceChildren(...r.models.map((m) => new Option(m)));
+  };
+});
+$('settingsForm').onsubmit = async (e) => {
+  if (e.submitter?.value !== 'save') return;
+  const next = readForm();
+  const bad = ['stt', 'llm', 'tts'].find((k) => !/^https?:\/\//.test(next[k].url));
+  if (bad) { e.preventDefault(); const r = document.querySelector(`fieldset[data-kind=${bad}] .result`); r.className = 'result bad'; r.textContent = '✕ URL must start with http:// or https://'; return; }
+  cfg = await window.api.setConfig(next); $('modelName').textContent = cfg.llm.model; $('thinking').value = cfg.llm.thinking;
+  showError('');
 };
 $('thinking').onchange = async () => { cfg.llm.thinking = $('thinking').value; cfg = await window.api.setConfig(cfg); };
 

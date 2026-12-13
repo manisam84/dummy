@@ -91,3 +91,10 @@ input, select, textarea { font:inherit; color:var(--fg); background:var(--bg); b
 dialog menu { display:flex; justify-content:flex-end; gap:8px; padding:0; margin:0; }
 dialog menu button { border:1px solid var(--line); border-radius:9px; padding:7px 14px; }
 #saveBtn { background:var(--accent); border-color:var(--accent); color:var(--accent-fg); }
+
+.epbar { display:flex; gap:8px; }
+.epbar select { flex:1; }
+.epbar .test { border:1px solid var(--line); border-radius:8px; padding:5px 12px; }
+.epbar .test:hover { background:var(--hover); }
+.result { font-size:12px; min-height:1em; color:var(--dim); }
+.result.ok { color:#2f7d4f; } .result.bad { color:#b3402a; } .result .warn { color:#a86a00; display:block; }
