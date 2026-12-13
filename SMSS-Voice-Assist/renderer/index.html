@@ -92,6 +92,10 @@
       <div class="epbar"><select class="preset"><option value="">Preset…</option></select><button type="button" class="test" id="detectBtn">Detect</button></div>
       <label>URL<input name="llm.url"></label><label>Model<input name="llm.model" list="llmModels"></label><datalist id="llmModels"></datalist>
       <label>API key (optional)<input name="llm.apiKey" type="password"></label>
+      <label>Send thinking level as<select name="llm.thinkingParam">
+        <option value="reasoning_effort">reasoning_effort (Ollama, LM Studio, vLLM)</option>
+        <option value="chat_template_kwargs">chat_template_kwargs.enable_thinking (llama.cpp, vLLM)</option>
+        <option value="none">Don't send anything</option></select></label>
       <label>System prompt<textarea name="llm.system" rows="3"></textarea></label>
     <div class="testrow"><button type="button" class="test">Test connection</button><span class="dot"></span><div class="result"></div></div></fieldset>
     <fieldset data-kind="tts"><legend>Text-to-speech</legend>

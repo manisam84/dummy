@@ -10,7 +10,8 @@ const DEFAULTS = {
     url: 'http://localhost:11434/v1/chat/completions',
     model: 'llama3.2',
     apiKey: '',
-    thinking: 'off',   // off | low | medium | high, sent as reasoning_effort
+    thinking: 'off',                    // off | low | medium | high
+    thinkingParam: 'reasoning_effort',  // how the level is sent: reasoning_effort | chat_template_kwargs | none
     system:
       'You are a voice assistant. Your replies are spoken aloud, so answer in short, natural sentences. No markdown, lists, or emoji.',
   },

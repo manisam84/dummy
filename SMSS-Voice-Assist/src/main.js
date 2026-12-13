@@ -121,6 +121,7 @@ async function runTurn(pcm, opts) {
     let n = 0;
     const llm = { ...cfg.llm, thinking: turn.thinking };
     lastLLM = Date.now();
+    log.info(`turn ${id}: thinking=${llm.thinking} -> sending ${JSON.stringify(pipeline.thinkingParams(llm)) || '{}'} (${llm.thinkingParam})`);
     log.info(`turn ${id}: LLM -> ${llm.url} model=${llm.model} thinking=${llm.thinking} attachments=${atts.length} mode=${typed ? 'text (no TTS)' : 'voice'}`);
     if (typed) {
       // Text in -> text out: stream tokens straight to the screen; speech-to-text and text-to-speech are not called.

@@ -74,14 +74,23 @@ async function transcribe(cfg, wav, signal) {
   return (JSON.parse(raw).text || '').trim();
 }
 
+// Thinking level -> request fields. "Off" must be sent explicitly: leaving the field out lets
+// reasoning models (qwen3, deepseek-r1, gpt-oss ...) think by default, which is the slow path.
+//   reasoning_effort      OpenAI-style: Ollama, LM Studio, vLLM ("none" | low | medium | high)
+//   chat_template_kwargs  llama.cpp server, vLLM ({ enable_thinking: bool })
+//   none                  send nothing
+function thinkingParams(cfg) {
+  const t = cfg.thinking, mode = cfg.thinkingParam || 'reasoning_effort';
+  if (!t || mode === 'none') return {};
+  if (mode === 'chat_template_kwargs') return { chat_template_kwargs: { enable_thinking: t !== 'off' } };
+  return { reasoning_effort: t === 'off' ? 'none' : t };
+}
+
 // Yields text deltas from an OpenAI-style SSE stream.
 async function* streamChat(cfg, messages, signal) {
   const headers = { 'Content-Type': 'application/json' };
   if (cfg.apiKey) headers.Authorization = `Bearer ${cfg.apiKey}`;
-  const body = {
-    model: cfg.model, messages, stream: true,
-    ...(cfg.thinking && cfg.thinking !== 'off' ? { reasoning_effort: cfg.thinking } : {}),
-  };
+  const body = { model: cfg.model, messages, stream: true, ...thinkingParams(cfg) };
   const res = await call('llm', cfg.url, { method: 'POST', headers, signal, body: JSON.stringify(body) }, showJson(body));
   await assertOk(res, 'LLM');
   const decoder = new TextDecoder();
@@ -150,7 +159,7 @@ async function synthesize(cfg, text, signal) {
 async function warmLLM(cfg) {
   const headers = { 'Content-Type': 'application/json' };
   if (cfg.apiKey) headers.Authorization = `Bearer ${cfg.apiKey}`;
-  const body = { model: cfg.model, messages: [{ role: 'user', content: 'hi' }], max_tokens: 1, stream: false };
+  const body = { model: cfg.model, messages: [{ role: 'user', content: 'hi' }], max_tokens: 1, stream: false, ...thinkingParams(cfg) };
   const res = await call('llm-warmup', cfg.url, { method: 'POST', headers, body: JSON.stringify(body), signal: AbortSignal.timeout(120000) }, showJson(body));
   const raw = await res.text(); res.rec?.body(raw); res.rec?.end(res.ok ? undefined : new Error(`HTTP ${res.status}`));
   if (!res.ok) throw new Error(`LLM warm-up failed (${res.status})`);
@@ -203,4 +212,4 @@ async function detectLLMServers(candidates = LLM_CANDIDATES, host = 'localhost')
   return (await Promise.all(candidates.map(probe))).filter(Boolean);
 }
 
-module.exports = { warmLLM, setTracer, detectLLMServers, testEndpoint, pcm16ToWav, transcribe, streamChat, sentences, synthesize };
+module.exports = { thinkingParams, warmLLM, setTracer, detectLLMServers, testEndpoint, pcm16ToWav, transcribe, streamChat, sentences, synthesize };

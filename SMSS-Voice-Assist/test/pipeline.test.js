@@ -2,6 +2,7 @@ const assert = require('assert');
 const { createServer, tone } = require('./mock-backend');
 const { detectLLMServers, testEndpoint, pcm16ToWav, transcribe, streamChat, sentences, synthesize } = require('../src/pipeline');
 const { SessionStore } = require('../src/sessions');
+const http = require('http');
 const fs = require('fs'), os = require('os'), path = require('path');
 
 (async () => {
@@ -69,7 +70,6 @@ const fs = require('fs'), os = require('os'), path = require('path');
   assert.match(recs[2].body, /binary audio/);
   assert.ok(recs.every((r) => r.ended >= 1));
   // slow reasoning model: timeline shows reasoning first, answer much later
-  const http = require('http');
   const slow = http.createServer((req, res) => {
     req.resume(); res.writeHead(200, { 'Content-Type': 'text/event-stream' });
     res.write(`data: ${JSON.stringify({ choices: [{ delta: { reasoning: 'hmm' } }] })}\n\n`);
@@ -85,6 +85,25 @@ const fs = require('fs'), os = require('os'), path = require('path');
   await require('../src/pipeline').warmLLM({ url: base + '/v1/chat/completions', model: 'x' });
   assert.strictEqual(recs[0].stage, 'llm-warmup');
   require('../src/pipeline').setTracer(null);
+
+  // Regression: Thinking = Off must be SENT to the model (omitting it lets reasoning models think by default)
+  const bodies = [];
+  const cap = http.createServer((req, res) => {
+    const parts = []; req.on('data', (c) => parts.push(c));
+    req.on('end', () => { bodies.push(JSON.parse(Buffer.concat(parts))); res.writeHead(200, { 'Content-Type': 'text/event-stream' }); res.end('data: [DONE]\n\n'); });
+  });
+  await new Promise((r) => cap.listen(0, r));
+  const sent = async (cfg) => { bodies.length = 0; for await (const _ of streamChat({ url: `http://localhost:${cap.address().port}/x`, model: 'm', ...cfg }, [])) { /* drain */ } return bodies[0]; };
+  assert.strictEqual((await sent({ thinking: 'off' })).reasoning_effort, 'none');
+  assert.strictEqual((await sent({ thinking: 'low' })).reasoning_effort, 'low');
+  assert.strictEqual((await sent({ thinking: 'high' })).reasoning_effort, 'high');
+  assert.deepStrictEqual((await sent({ thinking: 'off', thinkingParam: 'chat_template_kwargs' })).chat_template_kwargs, { enable_thinking: false });
+  assert.deepStrictEqual((await sent({ thinking: 'high', thinkingParam: 'chat_template_kwargs' })).chat_template_kwargs, { enable_thinking: true });
+  const nothing = await sent({ thinking: 'off', thinkingParam: 'none' });
+  assert.ok(!('reasoning_effort' in nothing) && !('chat_template_kwargs' in nothing));
+  await require('../src/pipeline').warmLLM({ url: `http://localhost:${cap.address().port}/x`, model: 'm', thinking: 'off' });
+  assert.strictEqual(bodies.at(-1).reasoning_effort, 'none');          // warm-up must not trigger thinking either
+  cap.close();
 
   srv.close();
   console.log('all tests passed');
