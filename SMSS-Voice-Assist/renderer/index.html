@@ -19,6 +19,8 @@
   <symbol id="i-dots" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></symbol>
   <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 2l1.6 7.2L21 7.5l-5.4 5.1L21 17.7l-7.4-1.7L12 23l-1.6-7L3 17.7l5.4-5.1L3 7.5l7.4 1.7z"/></symbol>
   <symbol id="i-bug" viewBox="0 0 24 24"><path d="M8 8h8v7a4 4 0 0 1-8 0zM9 5l1.5 3M15 5l-1.5 3M4 12h4M16 12h4M5 18l3-2M19 18l-3-2"/></symbol>
+  <symbol id="i-plug" viewBox="0 0 24 24"><path d="M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4"/></symbol>
+  <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10M14 5v4M8 15v4"/></symbol>
   <symbol id="i-brain" viewBox="0 0 24 24"><path d="M9 4a3 3 0 0 0-3 3 3 3 0 0 0-2 5 3 3 0 0 0 2 5 3 3 0 0 0 6 1V5a2 2 0 0 0-3-1zM15 4a3 3 0 0 1 3 3 3 3 0 0 1 2 5 3 3 0 0 1-2 5 3 3 0 0 1-6 1"/></symbol>
 </svg>
 
@@ -29,7 +31,12 @@
     <input id="searchBox" placeholder="Search sessions" hidden>
   </nav>
   <div id="sessionList"></div>
-  <div class="side-foot"><button class="nav" id="debugBtn"><svg class="i"><use href="#i-bug"/></svg>Debugging</button><button class="nav" id="settingsBtn"><span class="avatar">S</span>SMSS <small id="ver"></small><svg class="i gear"><use href="#i-gear"/></svg></button></div>
+  <div class="side-foot">
+    <div id="settingsMenu" class="menu" hidden>
+      <button id="miModel"><svg class="i"><use href="#i-plug"/></svg>Model settings</button>
+      <button id="miConfig"><svg class="i"><use href="#i-sliders"/></svg>Configuration</button>
+      <button id="miDebug"><svg class="i"><use href="#i-bug"/></svg>Debugging</button>
+    </div><button class="nav" id="settingsBtn"><span class="avatar">S</span>SMSS <small id="ver"></small><svg class="i gear"><use href="#i-gear"/></svg></button></div>
 </aside>
 
 <div id="main">
@@ -60,7 +67,7 @@
           <button class="icon sq" id="plusBtn" title="Add files, photos or audio"><svg class="i"><use href="#i-plus"/></svg></button>
           <div id="plusMenu" class="menu" hidden>
             <button id="addFiles"><svg class="i"><use href="#i-clip"/></svg>Add files or photos<kbd>Ctrl+U</kbd></button>
-            <button id="menuSettings"><svg class="i"><use href="#i-gear"/></svg>Endpoint settings</button>
+            <button id="menuSettings"><svg class="i"><use href="#i-gear"/></svg>Model settings</button>
           </div>
         </div>
         <span class="grow"></span>
@@ -81,9 +88,9 @@
 
 <div id="sheet" class="menu" hidden><button id="delBtn">Delete session</button></div>
 
-<dialog id="settings">
-  <form method="dialog" id="settingsForm">
-    <h3>Local model endpoints</h3>
+<dialog id="dlgModel">
+  <form method="dialog" class="sform">
+    <h3>Model settings <small>endpoints</small></h3>
     <fieldset data-kind="stt"><legend>Speech-to-text</legend>
       <div class="epbar"><select class="preset"><option value="">Preset…</option></select></div>
       <label>URL<input name="stt.url"></label><label>Model<input name="stt.model"></label>
@@ -92,13 +99,6 @@
       <div class="epbar"><select class="preset"><option value="">Preset…</option></select><button type="button" class="test" id="detectBtn">Detect</button></div>
       <label>URL<input name="llm.url"></label><label>Model<input name="llm.model" list="llmModels"></label><datalist id="llmModels"></datalist>
       <label>API key (optional)<input name="llm.apiKey" type="password"></label>
-      <label>Send thinking level as<select name="llm.thinkingParam">
-        <option value="reasoning_effort">reasoning_effort (Ollama, LM Studio, vLLM)</option>
-        <option value="chat_template_kwargs">chat_template_kwargs.enable_thinking (llama.cpp, vLLM)</option>
-        <option value="none">Don't send anything</option></select></label>
-      <label>System prompt<textarea name="llm.system" rows="3"></textarea></label>
-      <label>Conversation memory: past turns sent (0 = none)<input name="llm.memoryTurns" type="number" min="0" step="1"></label>
-      <label>Conversation memory: max characters of history (about 4 per token)<input name="llm.memoryChars" type="number" min="0" step="500"></label>
     <div class="testrow"><button type="button" class="test">Test connection</button><span class="dot"></span><div class="result"></div></div></fieldset>
     <fieldset data-kind="tts"><legend>Text-to-speech</legend>
       <div class="epbar"><select class="preset"><option value="">Preset…</option></select></div>
@@ -106,18 +106,50 @@
       <label>Voice<input name="tts.voice"></label>
       <label>Format<select name="tts.format"><option>wav</option><option>mp3</option><option>opus</option></select></label>
     <div class="testrow"><button type="button" class="test">Test connection</button><span class="dot"></span><div class="result"></div></div></fieldset>
+    <menu><button type="button" id="testAll" class="grow-left">Test all</button><button value="cancel">Cancel</button><button value="save" class="save">Save</button></menu>
+  </form>
+</dialog>
+
+<dialog id="dlgConfig">
+  <form method="dialog" class="sform">
+    <h3>Configuration</h3>
+    <fieldset><legend>Conversation context</legend>
+      <label>Past turns sent with each request (0 = no memory)<input name="llm.memoryTurns" type="number" min="0" step="1"></label>
+      <label>Max characters of history (about 4 per token)<input name="llm.memoryChars" type="number" min="0" step="500"></label>
+      <div class="hint">Oldest turns are dropped first. Keeps replies fast and stops a small context window from cutting off the system prompt.</div>
+    </fieldset>
+    <fieldset><legend>Thinking</legend>
+      <label>Send thinking level as<select name="llm.thinkingParam">
+        <option value="reasoning_effort">reasoning_effort (Ollama, LM Studio, vLLM)</option>
+        <option value="chat_template_kwargs">chat_template_kwargs.enable_thinking (llama.cpp, vLLM)</option>
+        <option value="none">Don't send anything</option></select></label>
+      <div class="hint">The level itself (Off / Low / Medium / High) is chosen in the footer of the main window.</div>
+    </fieldset>
+    <fieldset><legend>Assistant behaviour</legend>
+      <label>System prompt<textarea name="llm.system" rows="4"></textarea></label>
+    </fieldset>
     <fieldset><legend>Voice detection (Live)</legend>
       <label>Sensitivity threshold (RMS)<input name="vad.threshold" type="number" step="0.001"></label>
       <label>End-of-speech silence (ms)<input name="vad.silenceMs" type="number" step="50"></label>
     </fieldset>
-    <fieldset><legend>Debugging</legend>
-      <label>Log level<select name="debug.level">
+    <menu><button value="cancel">Cancel</button><button value="save" class="save">Save</button></menu>
+  </form>
+</dialog>
+
+<dialog id="dlgDebug">
+  <form method="dialog" class="sform">
+    <h3>Debugging</h3>
+    <fieldset><legend>Log level</legend>
+      <label>Level<select name="debug.level">
         <option value="error">Error</option><option value="warn">Warn</option><option value="info">Info (default)</option>
         <option value="debug">Debug (entire trace: headers and bodies)</option></select></label>
-      <div class="hint">Debug writes every request and response (audio and API keys are never logged) to the log file.</div>
-      <div class="epbar"><button type="button" class="test2" id="openDash">Open request dashboard</button><button type="button" class="test2" id="logBtn2">Open log file</button></div>
+      <div class="hint">Debug writes every request and response to the log file. Audio and API keys are never logged.</div>
     </fieldset>
-    <menu><button type="button" id="testAll">Test all</button><button type="button" id="logBtn" class="grow-left">Open log file</button><button value="cancel">Cancel</button><button value="save" id="saveBtn">Save</button></menu>
+    <fieldset><legend>Tools</legend>
+      <div class="epbar"><button type="button" class="test2" id="openDash">Open request dashboard</button><button type="button" class="test2" id="logBtn">Open log file</button></div>
+      <div class="hint">The dashboard lists the last 10 requests with the request sent and the response received.</div>
+    </fieldset>
+    <menu><button value="cancel">Cancel</button><button value="save" class="save">Save</button></menu>
   </form>
 </dialog>
 <script src="app.js"></script>

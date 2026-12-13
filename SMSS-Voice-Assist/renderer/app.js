@@ -31,7 +31,6 @@ const setBusy = (b) => { busy = b; render(); };
 const showError = (m) => { $('errText').textContent = m; $('error').hidden = !m; };
 $('errLog').onclick = () => window.api.openLog();
 $('logBtn').onclick = () => window.api.openLog();
-$('logBtn2').onclick = () => window.api.openLog();
 setInterval(() => mode === 'record' && render(), 500);
 
 // ---------- microphone ----------
@@ -144,9 +143,9 @@ async function sendAudioFile(file) {
 // ---------- plus menu / attachments ----------
 const isAudio = (f) => f.type.startsWith('audio/');
 $('plusBtn').onclick = (e) => { e.stopPropagation(); $('plusMenu').hidden = !$('plusMenu').hidden; };
-document.addEventListener('click', () => { $('plusMenu').hidden = true; $('sheet').hidden = true; });
+document.addEventListener('click', () => { $('plusMenu').hidden = true; $('sheet').hidden = true; $('settingsMenu').hidden = true; });
 $('addFiles').onclick = () => $('fileInput').click();
-$('menuSettings').onclick = () => openSettings();
+$('menuSettings').onclick = () => openPanel('dlgModel');
 $('fileInput').onchange = (e) => { staged.push(...e.target.files); e.target.value = ''; renderChips(); };
 document.addEventListener('keydown', (e) => { if (e.ctrlKey && e.key.toLowerCase() === 'u') { e.preventDefault(); $('fileInput').click(); } });
 document.addEventListener('dragover', (e) => e.preventDefault());
@@ -295,9 +294,11 @@ $('delBtn').onclick = async () => {
 
 // ---------- settings ----------
 const get = (o, p) => p.split('.').reduce((a, k) => a?.[k], o);
+const fields = () => [...document.querySelectorAll('dialog [name]')];
+const field = (name) => document.querySelector(`dialog [name="${name}"]`);
 const readForm = () => {
   const next = structuredClone(cfg);
-  for (const el of $('settingsForm').elements) {
+  for (const el of fields()) {
     if (!el.name) continue;
     const keys = el.name.split('.'); let o = next; keys.slice(0, -1).forEach((k) => (o = o[k]));
     o[keys.at(-1)] = el.type === 'number' ? Number(el.value) : el.value.trim();
@@ -322,22 +323,26 @@ $('testAll').onclick = async () => {
   await Promise.all(['stt', 'llm', 'tts'].map(runTest));
   btn.disabled = false;
 };
-async function openSettings() {
+async function openPanel(id) {
   presets = await window.api.getPresets();
-  for (const el of $('settingsForm').elements) if (el.name) el.value = get(cfg, el.name) ?? '';
-  document.querySelectorAll('#settingsForm fieldset[data-kind]').forEach((fs) => {
+  for (const el of fields()) el.value = get(cfg, el.name) ?? '';
+  document.querySelectorAll('fieldset[data-kind]').forEach((fs) => {
     const kind = fs.dataset.kind, sel = fs.querySelector('.preset');
     sel.replaceChildren(new Option('Preset…', ''), ...Object.keys(presets[kind]).map((n) => new Option(n, n)));
     fs.querySelector('.result').textContent = ''; fs.querySelector('.testrow').className = 'testrow';
   });
-  $('settings').showModal();
+  $('settingsMenu').hidden = true;
+  $(id).showModal();
 }
-$('settingsBtn').onclick = openSettings;
-document.querySelectorAll('#settingsForm fieldset[data-kind]').forEach((fs) => {
+$('settingsBtn').onclick = (e) => { e.stopPropagation(); $('settingsMenu').hidden = !$('settingsMenu').hidden; };
+$('miModel').onclick = () => openPanel('dlgModel');
+$('miConfig').onclick = () => openPanel('dlgConfig');
+$('miDebug').onclick = () => openPanel('dlgDebug');
+document.querySelectorAll('fieldset[data-kind]').forEach((fs) => {
   const kind = fs.dataset.kind, out = fs.querySelector('.result');
   fs.querySelector('.preset').onchange = (e) => {                      // fill URL / model / voice from the preset
     const p = presets[kind][e.target.value]; if (!p) return;
-    for (const [k, v] of Object.entries(p)) { const el = $('settingsForm').elements[`${kind}.${k}`]; if (el) el.value = v; }
+    for (const [k, v] of Object.entries(p)) { const el = field(`${kind}.${k}`); if (el) el.value = v; }
     out.className = 'result'; out.textContent = '';
   };
   fs.querySelector('.test').onclick = () => runTest(kind);
@@ -347,20 +352,20 @@ $('detectBtn').onclick = async (e) => {                              // find a r
   btn.disabled = true; out.className = 'result'; out.textContent = 'Scanning local ports…';
   const found = await window.api.detectLLM(); btn.disabled = false;
   if (!found.length) { out.className = 'result bad'; out.textContent = '✕ No LLM server found on localhost. Start Ollama / LM Studio / llama.cpp, or enter the URL manually.'; return; }
-  const f = found[0], el = $('settingsForm').elements;
+  const f = found[0], el = { 'llm.url': field('llm.url'), 'llm.model': field('llm.model') };
   el['llm.url'].value = f.url;
   if (f.models.length) { $('llmModels').replaceChildren(...f.models.map((m) => new Option(m))); if (!f.models.includes(el['llm.model'].value)) el['llm.model'].value = f.models[0]; }
   out.className = 'result ok';
   out.textContent = `✓ Found ${f.name} on port ${f.port}` + (f.models.length ? ` (${f.models.length} model(s))` : '') + (found.length > 1 ? `. Also running: ${found.slice(1).map((x) => `${x.name} :${x.port}`).join(', ')}` : '');
 };
-$('settingsForm').onsubmit = async (e) => {
+document.querySelectorAll('form.sform').forEach((f) => (f.onsubmit = async (e) => {
   if (e.submitter?.value !== 'save') return;
   const next = readForm();
-  const bad = ['stt', 'llm', 'tts'].find((k) => !/^https?:\/\//.test(next[k].url));
+  const bad = f.closest('dialog').id === 'dlgModel' && ['stt', 'llm', 'tts'].find((k) => !/^https?:\/\//.test(next[k].url));
   if (bad) { e.preventDefault(); const r = document.querySelector(`fieldset[data-kind=${bad}] .result`); r.className = 'result bad'; r.textContent = '✕ URL must start with http:// or https://'; return; }
   cfg = await window.api.setConfig(next); $('modelName').textContent = cfg.llm.model; $('thinking').value = cfg.llm.thinking;
   showError('');
-};
+}));
 $('thinking').onchange = async () => { cfg.llm.thinking = $('thinking').value; cfg = await window.api.setConfig(cfg); };
 
 (async () => {
@@ -421,8 +426,7 @@ async function openDebug() {
 function leaveDebug() { document.body.classList.remove('debugging'); $('debugView').hidden = true; }
 let lastTraces = [];
 window.api.onTrace((list) => { lastTraces = list; if (document.body.classList.contains('debugging')) renderTraces(list); });
-$('debugBtn').onclick = openDebug;
-$('openDash').onclick = () => { $('settings').close(); openDebug(); };
+$('openDash').onclick = () => { $('dlgDebug').close(); openDebug(); };
 $('dbRefresh').onclick = async () => renderTraces(await window.api.listTraces());
 $('dbClear').onclick = async () => { expanded.clear(); await window.api.clearTraces(); renderTraces([]); };
 $('dbLog').onclick = () => window.api.openLog();

@@ -59,4 +59,6 @@ If your model is a true speech-to-speech model with its own protocol, replace `s
 
 **Conversation memory:** each request carries the system prompt plus the last 10 turns, capped at 8000 characters of history (Settings → LLM). This keeps replies fast and stops a small context window from silently dropping the start of the chat.
 
+**Settings:** click SMSS at the bottom of the sidebar for a menu: *Model settings* (endpoints), *Configuration* (context, thinking, system prompt, voice detection) and *Debugging* (log level, request dashboard, log file). Change requests are listed in [CHANGES.md](CHANGES.md).
+
 **Bugs:** reported bugs and their regression tests are listed in [BUGS.md](BUGS.md).
