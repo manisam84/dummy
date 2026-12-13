@@ -104,3 +104,13 @@ dialog menu button { border:1px solid var(--line); border-radius:9px; padding:7p
 
 #textBox { width:100%; display:block; resize:none; border:0; outline:0; background:none; color:var(--fg); font:inherit; font-size:15.5px; padding:6px 8px 8px; max-height:160px; }
 #textBox::placeholder { color:var(--dim); }
+
+.testrow { display:flex; align-items:flex-start; gap:10px; border-top:1px dashed var(--line); padding-top:10px; }
+.testrow .test { border:1px solid var(--accent); color:var(--accent); border-radius:8px; padding:5px 14px; white-space:nowrap; font:inherit; background:none; cursor:pointer; }
+.testrow .test:hover { background:var(--accent); color:var(--accent-fg); }
+.testrow .test:disabled { opacity:.5; cursor:default; }
+.testrow .dot { width:9px; height:9px; border-radius:50%; background:var(--line); margin-top:9px; flex:none; }
+.testrow.ok .dot { background:#2f9e5f; } .testrow.bad .dot { background:#c0432c; }
+.testrow .result { flex:1; padding-top:5px; }
+dialog menu #testAll { border:1px solid var(--line); }
+dialog menu { position:sticky; bottom:-1px; background:var(--card); padding-top:10px; }

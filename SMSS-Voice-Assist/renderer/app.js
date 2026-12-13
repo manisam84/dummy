@@ -302,13 +302,30 @@ const readForm = () => {
   return next;
 };
 let presets = {};
+async function runTest(kind) {
+  const fs = document.querySelector(`fieldset[data-kind=${kind}]`), out = fs.querySelector('.result'), btn = fs.querySelector('.test'), row = fs.querySelector('.testrow');
+  btn.disabled = true; row.className = 'testrow'; out.className = 'result'; out.textContent = 'Testing…';
+  const r = await window.api.testEndpoint(kind, readForm()[kind]);
+  btn.disabled = false;
+  row.className = 'testrow ' + (r.ok ? 'ok' : 'bad');
+  out.className = 'result ' + (r.ok ? 'ok' : 'bad');
+  out.textContent = r.ok ? `✓ Connected: ${r.detail} (${r.ms} ms)` : `✕ ${r.error}`;
+  if (r.ok && r.warn) { const w = document.createElement('span'); w.className = 'warn'; w.textContent = r.warn; out.append(w); }
+  if (kind === 'llm' && r.models?.length) $('llmModels').replaceChildren(...r.models.map((m) => new Option(m)));
+  return r.ok;
+}
+$('testAll').onclick = async () => {
+  const btn = $('testAll'); btn.disabled = true;
+  await Promise.all(['stt', 'llm', 'tts'].map(runTest));
+  btn.disabled = false;
+};
 async function openSettings() {
   presets = await window.api.getPresets();
   for (const el of $('settingsForm').elements) if (el.name) el.value = get(cfg, el.name) ?? '';
   document.querySelectorAll('#settingsForm fieldset[data-kind]').forEach((fs) => {
     const kind = fs.dataset.kind, sel = fs.querySelector('.preset');
     sel.replaceChildren(new Option('Preset…', ''), ...Object.keys(presets[kind]).map((n) => new Option(n, n)));
-    fs.querySelector('.result').textContent = '';
+    fs.querySelector('.result').textContent = ''; fs.querySelector('.testrow').className = 'testrow';
   });
   $('settings').showModal();
 }
@@ -320,15 +337,7 @@ document.querySelectorAll('#settingsForm fieldset[data-kind]').forEach((fs) => {
     for (const [k, v] of Object.entries(p)) { const el = $('settingsForm').elements[`${kind}.${k}`]; if (el) el.value = v; }
     out.className = 'result'; out.textContent = '';
   };
-  fs.querySelector('.test').onclick = async (e) => {
-    const btn = e.currentTarget; btn.disabled = true; out.className = 'result'; out.textContent = 'Testing…';
-    const r = await window.api.testEndpoint(kind, readForm()[kind]);
-    btn.disabled = false;
-    out.className = 'result ' + (r.ok ? 'ok' : 'bad');
-    out.textContent = r.ok ? `✓ ${r.detail} (${r.ms} ms)` : `✕ ${r.error}`;
-    if (r.ok && r.warn) { const w = document.createElement('span'); w.className = 'warn'; w.textContent = r.warn; out.append(w); }
-    if (kind === 'llm' && r.models?.length) $('llmModels').replaceChildren(...r.models.map((m) => new Option(m)));
-  };
+  fs.querySelector('.test').onclick = () => runTest(kind);
 });
 $('detectBtn').onclick = async (e) => {                              // find a running local LLM server and fill its URL
   const btn = e.currentTarget, out = document.querySelector('fieldset[data-kind=llm] .result');
